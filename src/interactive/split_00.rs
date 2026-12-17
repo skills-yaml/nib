@@ -951,11 +951,16 @@ pub enum InteractiveAgentMode {
 pub struct InteractiveProfileScope {
     pub(crate) profile_id: String,
     pub(crate) session_store: SessionStore,
+    root_path: PathBuf,
 }
 
 impl InteractiveProfileScope {
     pub fn profile_id(&self) -> &str {
         &self.profile_id
+    }
+
+    pub fn root_path(&self) -> &Path {
+        &self.root_path
     }
 
     pub fn session_store(&self) -> &SessionStore {
@@ -983,6 +988,7 @@ pub fn resolve_interactive_profile_scope(
         .map_err(|error| error.to_string())?;
     Ok(InteractiveProfileScope {
         profile_id: profile.id().to_string(),
+        root_path: profile.root_path().to_path_buf(),
         session_store: SessionStore::at_dir(profile.sessions_dir().to_path_buf())
             .with_sensitive_values(config.public_session_sensitive_values()),
     })

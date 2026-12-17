@@ -120,6 +120,7 @@ pub(crate) fn draw_loop(
             break Err(error);
         }
         if worker_finished && worker.is_none() {
+            run_started_mode = None;
             if let Ok(Some(session)) = store.load_result(&active_session_id) {
                 timeline.refresh_plan_from_session(&session);
             }
