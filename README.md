@@ -7,7 +7,7 @@ nib is a command-line AI agent that plans, executes, and reconciles work in loca
 - **Local Sessions:** Stores profile-scoped history under `./.nib/profiles/<id>/sessions/`.
 - **Pluggable LLMs:** Includes OpenAI Responses and Chat Completions transports plus configured adapters for Anthropic, Gemini, Grok, OpenRouter, Meta, and Mock.
 - **Layered Execution:** Isolates mutations in Git worktrees; the default hybrid provider uses Linux `bwrap` when usable and otherwise runs directly in the worktree.
-- **Human-in-the-Loop:** Manual mode prompts for unclear questions and risky actions; plans print and continue. Explicit deny policies remain authoritative.
+- **Human-in-the-Loop:** The default `ask` mode prompts for clarification and approval when needed. Plans print and continue. Explicit deny policies remain authoritative.
 - **MCP Integration:** Can act as an MCP (Model Context Protocol) server for external IDEs or clients.
 - **Durable Work:** Background commands and scheduled wakes have inspectable, cancellable, lease-fenced records.
 - **Supervised Delegation:** Foreground subagents use an independent cleanup supervisor;
@@ -101,12 +101,19 @@ task build
    - `/help` - Show available commands
    - `/keymap` - Inspect shortcuts; `/keymap preset legacy` restores previous TUI bindings
    - `/model` - Switch the active LLM model
+   - `/permissions [ask|accept-edits|auto|plan|policy|trust|untrust|allow <rule>|ask <rule>|deny <rule>|remove <rule>]` - Manage the configured permission mode,
+     project trust, and rules
+   - `/mode [ask|accept-edits|plan|auto|policy|default]` - Show or set the session permission mode
+   - `/sandbox [read-only|workspace-write|full-access|default]` - Show or set the session sandbox level
    - `/session` - Preview and resume a persisted session
    - `/continue <plan-id>` - Explicitly continue that exact recovered plan
    - `/clear` - Start a fresh session
    - `/skills` - Discover, select, enable, disable, install, or remove skills
    - `/mcp` - Manage MCP servers
    - `/quit` - Exit the session
+
+   `/permissions` accepts `manual` for `ask`, `smart` for `accept-edits`, and
+   `off` for `auto`.
 
    To recover an interrupted question, say `resume the question`. nib reopens the
    saved question or asks which pending operation to resume. Complete its answers
@@ -115,6 +122,12 @@ task build
    `nib --session <id>` resumes a profile-scoped session, and `--auth` runs
    authentication first. `nib chat` remains an explicit spelling of the same launcher;
    `nib tui` remains a compatibility alias for `nib --tui`.
+
+   `nib`, `nib chat`, `nib tui`, and `nib run` all accept these startup flags:
+
+   - `--permission-mode <plan|ask|accept-edits|auto|policy>` (default `ask`)
+   - `--sandbox <read-only|workspace-write|full-access>` (default `workspace-write`)
+   - `--dangerously-skip-permissions`
 
    Plain-language `help` and `what can you do?` are normal messages. nib can answer
    with a short overview grounded in the current repository, available validation
@@ -131,8 +144,15 @@ task build
 
 Mutating work remains on a `nib/session/*` worktree branch until you review and merge
 it. Plans are informational and continue without a separate approval prompt.
-`nib run --yes` bypasses eligible interactive tool prompts, but never explicit deny
-policies or execution boundaries, and should be limited to already trusted environments.
+
+`--dangerously-skip-permissions` conflicts with `--permission-mode`. It skips
+eligible tool approval prompts and displays a visible warning in plain mode, the
+TUI, and one-shot startup output. Explicit `deny` rules still block matching
+actions, and project-pinned `nib-sandbox:` and `nib-boundary:` directives still
+refuse incompatible requests.
+
+`nib run --yes` remains available to skip eligible tool approval prompts.
+`nib run --mode <execute|plan>` selects the agent execution mode.
 
 ### Skills
 
