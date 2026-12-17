@@ -258,14 +258,29 @@
       "target": "0.7.3",
       "impact": "patch",
       "timing": "development-start",
-      "status": "applied",
+      "status": "released",
       "owner": "t092-author",
       "version_source": "Cargo.toml",
       "specs": [
         "workspace/specs/done/interactive/T092_default_keymap_label_and_skill_pins.md",
         "workspace/specs/done/skills-mcp/T093_workspace_skill_pins_refresh.md"
       ],
-      "evidence": "User authorized merging the existing skill-pin and keymap-label edits on 2026-10-28. Public development manifest binds released 0.7.2 to 91a3788. Runtime status refuses an uninitialized board; preserve ownership state and use the established single-author ledger fallback, prospectively independently reviewed. Fresh patch 0.7.3 applied once by t092-author to Cargo.toml, Cargo.lock and skills.yaml before integration artifacts. No integration, main delivery or publication inferred. Confirmed development merge 52ce663c8c0079faf26611781932a3fc9a13120c via PR81 at 2026-10-28T08:33:44Z, pinned to independently reviewed head 3493e195ef4dec2d45c2d99968e28e5a54655ed8 with matching trees after full native task verify and successful Linux/macOS CI 40653386289. T092 moves to test without another bump. T093 joins the unreleased applied 0.7.3 patch reservation on 2026-11-06 for direct workspace skill pins refresh; no second bump applied. Main delivery and publication remain separate."
+      "evidence": "User authorized merging the existing skill-pin and keymap-label edits on 2026-10-28. Public development manifest binds released 0.7.2 to 91a3788. Runtime status refuses an uninitialized board; preserve ownership state and use the established single-author ledger fallback, prospectively independently reviewed. Fresh patch 0.7.3 applied once by t092-author to Cargo.toml, Cargo.lock and skills.yaml before integration artifacts. No integration, main delivery or publication inferred. Confirmed development merge 52ce663c8c0079faf26611781932a3fc9a13120c via PR81 at 2026-10-28T08:33:44Z, pinned to independently reviewed head 3493e195ef4dec2d45c2d99968e28e5a54655ed8 with matching trees after full native task verify and successful Linux/macOS CI 40653386289. T092 moves to test without another bump. T093 joins the unreleased applied 0.7.3 patch reservation on 2026-11-06 for direct workspace skill pins refresh; no second bump applied. Observed on 2026-12-17: public development-latest/nib-release.json binds released 0.7.3 to commit 643a9b6532fffa7bfc15a0d655cbd8efa1885ce9 with all four native archives published; close 0.7.3 to new implementation members."
+    },
+    {
+      "id": "nib-cli-permissions",
+      "component": "nib",
+      "baseline": "0.7.3",
+      "target": "0.8.0",
+      "impact": "minor",
+      "timing": "development-start",
+      "status": "applied",
+      "owner": "t094-orchestrator",
+      "version_source": "Cargo.toml",
+      "specs": [
+        "workspace/specs/development/tools-sandbox/T094_cli_permission_flags_and_command_unification.md"
+      ],
+      "evidence": "User authorized T094 implementation on 2026-12-17. Public development-latest/nib-release.json binds published 0.7.3 to 643a9b6532fffa7bfc15a0d655cbd8efa1885ce9, so published 0.7.3 cannot be reused. Fresh minor 0.8.0 is reserved here for T094 and applied once to Cargo.toml, Cargo.lock, and skills.yaml at development start. Application is not integration, main delivery, or publication."
     }
   ]
 }
