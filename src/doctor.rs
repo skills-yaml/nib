@@ -1184,7 +1184,7 @@ mod tests {
         use nib::sandbox::{SandboxExecutionRoute, SandboxLevel};
         let posture = |sandbox, route| nib::tools::executor::EffectiveExecutionPosture {
             configured_approval_preset: "ask".to_string(),
-            effective_approval_mode: "manual",
+            effective_approval_mode: "ask",
             provider: "hybrid".to_string(),
             profile: "restricted".to_string(),
             network: "restricted".to_string(),

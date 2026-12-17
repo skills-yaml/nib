@@ -4,6 +4,9 @@ use super::*;
 
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChatArgs {
+    #[command(flatten)]
+    pub(crate) permissions: crate::PermissionArgs,
+
     /// Optional goal to submit as the first interactive turn
     #[arg(long)]
     pub run: Option<String>,
@@ -465,12 +468,14 @@ pub fn run_interactive(args: &ChatArgs) -> Result<(), String> {
             config,
             ConsoleInput::new(io::BufReader::new(io::stdin())),
         ),
-        InteractiveMode::Tui => nib::tui::run_tui(
+        InteractiveMode::Tui => nib::tui::run_tui_with_permissions(
             &project,
             args.run.clone(),
             args.session.clone(),
             crate::updater::startup_update(),
             args.worktree,
+            args.permissions.mode_override(),
+            args.permissions.sandbox,
         )
         .map_err(|error| error.to_string()),
     }
@@ -588,8 +593,16 @@ pub(crate) fn run_plain_with_input_and_modal_state(
     };
     let profile_scope = resolve_interactive_profile_scope(project)?;
     let profile_id = profile_scope.profile_id().to_string();
-    let session_store = profile_scope.into_session_store();
     let signal_owner = PlainSignalOwner::install()?;
+    let resolution = nib::tui::resolve_startup_session(
+        project,
+        profile_scope.root_path(),
+        profile_scope.session_store(),
+        args.session.as_deref(),
+        args.permissions.mode_override(),
+        args.permissions.sandbox,
+    )?;
+    let session_store = profile_scope.into_session_store();
     let agent_scope = PlainAgentScope {
         project,
         profile_id: &profile_id,
@@ -597,8 +610,6 @@ pub(crate) fn run_plain_with_input_and_modal_state(
         signal_owner: &signal_owner,
     };
 
-    // Resolve or create session
-    let resolution = resolve_session(&session_store, args.session.as_deref())?;
     match &resolution {
         SessionResolution::Created(_) => {}
         SessionResolution::Resumed(id) => println!("Resumed session {id}."),
