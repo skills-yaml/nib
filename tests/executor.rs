@@ -1,6 +1,7 @@
 //! Integration tests for scoped, approved, isolated, and audited tool execution.
 
 use nib::config::{ApprovalsConfig, BoundaryConfig, ExecutionConfig, TerminalConfig};
+use nib::sandbox::{SandboxExecutionRoute, SandboxLevel};
 use nib::session::{Plan, PlanStep, SessionStore};
 use nib::tools::executor::ApprovalHandler;
 use nib::tools::models::{
@@ -393,38 +394,133 @@ async fn read_only_call_succeeds_and_outside_root_attempt_is_audited() {
 
 #[tokio::test]
 async fn agents_policy_denies_before_creating_a_worktree() {
-    let root = tempdir().expect("root");
+    let root = git_repository();
+    let marker_command = "echo dispatched > must-not-exist";
     std::fs::write(
         root.path().join("AGENTS.md"),
-        "- nib-policy: deny run_terminal cargo check\n",
+        format!("- nib-policy: deny run_terminal cargo check\n- nib-policy: deny run_terminal {marker_command}\n"),
     )
     .expect("policy");
     let store = SessionStore::for_project(root.path()).expect("profile session store");
-    let mut executor = ToolExecutor::new(root.path().to_path_buf(), execution_without_plan_gate())
-        .with_session_store(store.clone());
+    for (session_id, mode, auto_approve, sandbox, command, risk) in [
+        (
+            "policy-test",
+            ApprovalMode::Manual,
+            false,
+            SandboxLevel::WorkspaceWrite,
+            "cargo check",
+            "safe",
+        ),
+        (
+            "full-access-auto",
+            ApprovalMode::Off,
+            false,
+            SandboxLevel::FullAccess,
+            marker_command,
+            "requires_approval",
+        ),
+        (
+            "full-access-yes",
+            ApprovalMode::Manual,
+            true,
+            SandboxLevel::FullAccess,
+            marker_command,
+            "requires_approval",
+        ),
+    ] {
+        let config = ExecutionConfig {
+            workspace: "worktree".to_string(),
+            sandbox: sandbox.as_str().to_string(),
+            sandbox_explicit: sandbox == SandboxLevel::FullAccess,
+            ..execution_without_plan_gate()
+        };
+        let approvals = Arc::new(AtomicUsize::new(0));
+        let mut executor = ToolExecutor::new(root.path().to_path_buf(), config)
+            .with_session_store(store.clone())
+            .with_approval_mode(mode)
+            .with_auto_approve(auto_approve)
+            .with_approval_handler(Arc::new(GrantAndCount {
+                approvals: Arc::clone(&approvals),
+            }));
+        assert_eq!(executor.execution_config.sandbox, sandbox.as_str());
 
-    let result = executor
-        .execute(
-            call(
-                "run_terminal",
-                json!({"command": "cargo check"}),
-                root.path(),
-            ),
-            Some("policy-test"),
-        )
-        .await;
+        let result = executor
+            .execute(
+                call("run_terminal", json!({"command": command}), root.path()),
+                Some(session_id),
+            )
+            .await;
 
-    assert!(!result.success);
-    assert_eq!(result.approval_source.as_deref(), Some("policy"));
-    assert!(!nib::paths::NibPaths::project_state(root.path())
-        .join("worktrees")
-        .exists());
-    let session = store.load("policy-test").expect("audit session");
-    assert_eq!(session.tool_calls.len(), 1);
-    assert_eq!(
-        session.tool_calls[0].result.as_ref().unwrap()["risk"],
-        "safe"
-    );
+        assert!(!result.success);
+        assert!(result.output.is_none());
+        assert_eq!(result.approval_source.as_deref(), Some("policy"));
+        assert_eq!(approvals.load(Ordering::SeqCst), 0);
+        assert!(!root.path().join("must-not-exist").exists());
+        assert!(!nib::paths::NibPaths::project_state(root.path())
+            .join("worktrees")
+            .exists());
+        let session = store.load(session_id).expect("audit session");
+        assert_eq!(session.tool_calls.len(), 1);
+        let record = &session.tool_calls[0];
+        assert!(record.worktree_path.is_none());
+        let audit = record.result.as_ref().unwrap();
+        assert_eq!(audit["risk"], risk);
+        assert_eq!(audit["approval"]["source"], "policy");
+        assert_eq!(audit["approval"]["granted"], false);
+        assert!(audit["approval"]["note"]
+            .as_str()
+            .is_some_and(|note| note.contains("AGENTS.md")));
+    }
+}
+
+#[test]
+fn project_pins_keep_full_access_off_in_auto() {
+    let root = tempdir().expect("root");
+    let config = ExecutionConfig {
+        sandbox: SandboxLevel::FullAccess.as_str().to_string(),
+        sandbox_explicit: true,
+        boundary_profiles: HashMap::from([("locked".to_string(), BoundaryConfig::default())]),
+        ..ExecutionConfig::default()
+    };
+    let approvals = ApprovalsConfig {
+        mode: "auto".to_string(),
+    };
+    for (directive, provider, network, profile) in [
+        (
+            "nib-sandbox: require-bwrap",
+            "bwrap",
+            "restricted",
+            "restricted",
+        ),
+        (
+            "nib-boundary: disable-network",
+            "bwrap",
+            "disabled",
+            "restricted",
+        ),
+        (
+            "nib-boundary: profile locked",
+            "hybrid",
+            "restricted",
+            "locked",
+        ),
+    ] {
+        std::fs::write(root.path().join("AGENTS.md"), format!("- {directive}\n"))
+            .expect("instruction fixture");
+        let posture =
+            ToolExecutor::effective_execution_posture(root.path(), config.clone(), &approvals);
+        assert_eq!(posture.effective_approval_mode, "auto", "{directive}");
+        assert_eq!(posture.sandbox, SandboxLevel::WorkspaceWrite, "{directive}");
+        assert_eq!(posture.provider, provider, "{directive}");
+        assert_eq!(posture.network, network, "{directive}");
+        assert_eq!(posture.profile, profile, "{directive}");
+        if provider == "bwrap" {
+            assert!(matches!(
+                posture.sandbox_route,
+                SandboxExecutionRoute::Bwrap | SandboxExecutionRoute::FailClosed(_)
+            ));
+        }
+    }
 }
 
 #[tokio::test]

@@ -353,7 +353,7 @@ fn permission_selection_recomputes_posture_and_warns_in_text_when_off() {
     let output = set_approval_mode(project.path(), "off").expect("select off");
     assert!(output.contains("Configured approval preset set to 'off'"));
     assert!(output.contains("Configured approval preset: off"));
-    assert!(output.contains("approval behavior: off"));
+    assert!(output.contains("approval behavior: auto"));
     assert!(output.contains("WARNING: BROADER/OFF"));
     assert!(output.contains("never overrides them"));
 }
