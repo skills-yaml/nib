@@ -571,6 +571,9 @@ fn empty_session_invites_a_conversation_and_keeps_the_prompt_visible() {
     assert!(rendered.contains("new session"));
     assert!(rendered.contains("work in a separate Git worktree"));
     assert!(rendered.contains("/session"));
+    for command in ["/mode", "/permissions", "/sandbox"] {
+        assert!(rendered.contains(command), "{command}");
+    }
     assert!(rendered.contains("Ctrl+C"));
     assert!(rendered.contains("Keymap Default"));
     assert!(rendered.contains("> Ask nib anything…"));
@@ -591,6 +594,7 @@ fn startup_asks_permission_to_work_in_the_working_directory() {
         update: None,
         consent_directory: Some("~/work/nib".to_string()),
         consent_selected: 0,
+        skip_permissions: false,
     };
     terminal
         .draw(|frame| {
@@ -697,6 +701,7 @@ fn empty_state_boxes_the_update_above_the_codex_style_header() {
         }),
         consent_directory: None,
         consent_selected: 0,
+        skip_permissions: false,
     };
     let rendered = empty_state_lines(&welcome, true)
         .into_iter()
@@ -921,15 +926,10 @@ fn quiet_tool_title_hides_running_and_ok() {
 #[test]
 fn header_shows_folder_and_branch_left_and_model_right() {
     let chrome = TuiChrome {
-        keymap: crate::config::keymap::TuiConfig::default(),
         folder: "~/work/nib".to_string(),
         branch: "feat/t039".to_string(),
-        model: "mock-model".to_string(),
         context: "ctx ~12/100".to_string(),
-        approval: "ask".to_string(),
-        sandbox: "workspace-write".to_string(),
-        agent_mode: "idle".to_string(),
-        other_sessions: 0,
+        ..TuiChrome::fixture()
     };
     let line = header_line(&chrome, 80, true);
     let text: String = line
@@ -1050,28 +1050,80 @@ fn presence_follows_every_footer_key_hint() {
     );
 }
 
-/// T080 phase 6: the footer shows a chosen sandbox level (read-only,
-/// full-access) next to the mode, never the default level.
 #[test]
-fn footer_shows_a_non_default_sandbox_level() {
+fn footer_shows_explicit_workspace_write_and_keeps_default_quiet() {
     let viewport = TranscriptViewport::default();
-    let mut full = TuiChrome::fixture();
-    full.sandbox = "FULL ACCESS (no sandbox)".to_string();
-    assert_eq!(
-        footer_line(&full, &viewport, 0, WaitingKind::None, None, false),
-        "mode ask · FULL ACCESS (no sandbox) · idle"
-    );
-    // A platform without bwrap (macOS) keeps the default footer.
     let mut unsandboxed = TuiChrome::fixture();
     unsandboxed.sandbox = "workspace-write (unsandboxed)".to_string();
     assert_eq!(
         footer_line(&unsandboxed, &viewport, 0, WaitingKind::None, None, false),
         "mode ask · idle"
     );
+    unsandboxed.sandbox_explicit = true;
+    assert_eq!(
+        footer_line(&unsandboxed, &viewport, 0, WaitingKind::None, None, false),
+        "mode ask · workspace-write (unsandboxed) · idle"
+    );
 }
 
 #[test]
-fn footer_and_completion_follow_the_current_interaction() {
+fn permission_warnings_render_before_hints_in_a_narrow_no_color_footer() {
+    let _home = crate::paths::TestNibHome::isolated();
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    crate::tools::permission_rules::set_project_trust(root, true).unwrap();
+    let store = SessionStore::for_project(root).unwrap();
+    let mut session = store.try_create_session().unwrap();
+    session.permission_mode = Some("auto".into());
+    session.sandbox = Some("full-access".into());
+    let mut auto = format_tui_interaction_chrome(root, Some(&session), &session.id).unwrap();
+    let mut started = None;
+    let welcome = StartupWelcome::fixture();
+    welcome.apply_permission_warning(&mut auto, &mut started, true);
+
+    let mut next = TuiChrome::fixture();
+    welcome.apply_permission_warning(&mut next, &mut started, true);
+    assert_eq!(next.approval, "ask (next request)");
+    let mut idle = TuiChrome::fixture();
+    welcome.apply_permission_warning(&mut idle, &mut started, false);
+
+    let startup_skip = StartupWelcome {
+        skip_permissions: true,
+        ..welcome
+    };
+    let mut skipped = TuiChrome::fixture();
+    startup_skip.apply_permission_warning(&mut skipped, &mut started, false);
+
+    for (chrome, expected) in [
+        (auto, "FULL ACCESS · Prompts skipped"),
+        (next, "Prompts skipped"),
+        (skipped, "Prompts skipped"),
+        (idle, "queue 4 · mode ask · idle"),
+    ] {
+        let mut terminal = Terminal::new(TestBackend::new(30, 1)).unwrap();
+        let footer = footer_line(
+            &chrome,
+            &TranscriptViewport::default(),
+            4,
+            WaitingKind::None,
+            Some("optional hint"),
+            false,
+        );
+        terminal
+            .draw(|frame| {
+                frame.render_widget(
+                    Paragraph::new(footer.as_str()).style(muted_style(true)),
+                    frame.area(),
+                );
+            })
+            .unwrap();
+        let rows = buffer_rows(&terminal);
+        assert!(rows[0].starts_with(expected), "{rows:?}");
+    }
+}
+
+#[test]
+fn footer_follows_the_current_interaction() {
     let mut viewport = TranscriptViewport::default();
     let chrome = TuiChrome::fixture();
     assert_eq!(
@@ -1138,7 +1190,10 @@ fn footer_and_completion_follow_the_current_interaction() {
         footer_line(&running, &viewport, 0, WaitingKind::None, None, false)
             .contains("Ctrl+End follow")
     );
+}
 
+#[test]
+fn completion_layout_accounts_for_the_composer_height() {
     let area = Rect::new(0, 0, 100, 30);
     let composer_height = 2;
     let completion = completion_rect(area, MAX_VISIBLE_COMPLETIONS, composer_height);
@@ -1170,11 +1225,33 @@ fn footer_and_completion_follow_the_current_interaction() {
         .map(|suggestion| completion_line(suggestion, 76))
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(rows.len(), 10, "fixed subcommands must have distinct rows");
-    assert!(rows.iter().any(|row| row.contains("/permissions manual")));
+    assert!(rows
+        .iter()
+        .any(|row| row.contains("/permissions accept-edits")));
     assert!(rows
         .iter()
         .all(|row| !row.starts_with('>') && !row.starts_with("  /")));
     assert!(rows.iter().all(|row| unicode_display_width(row) <= 76));
+}
+
+#[test]
+fn sandbox_completions_offer_each_level_and_default() {
+    let choices = interactive_completions("/sandbox ");
+    assert_eq!(
+        choices
+            .iter()
+            .map(|choice| choice.insertion.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "/sandbox read-only",
+            "/sandbox workspace-write",
+            "/sandbox full-access",
+            "/sandbox default"
+        ],
+    );
+    assert!(choices
+        .iter()
+        .all(|choice| completion_line(choice, 76).contains(&choice.insertion)));
 }
 
 #[test]

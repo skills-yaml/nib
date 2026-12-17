@@ -1693,7 +1693,9 @@ pub(crate) fn sandbox_level_label(posture: &EffectiveExecutionPosture) -> String
             "read-only (tool-enforced)".to_string()
         }
         (level, SandboxExecutionRoute::Direct) => format!("{} (unsandboxed)", level.as_str()),
-        (_, SandboxExecutionRoute::FailClosed(_)) => "sandbox unavailable".to_string(),
+        (level, SandboxExecutionRoute::FailClosed(_)) => {
+            format!("{} (sandbox unavailable)", level.as_str())
+        }
     }
 }
 
@@ -1707,15 +1709,60 @@ pub(crate) fn instruction_posture_label(posture: &EffectiveExecutionPosture) -> 
     }
 }
 
-pub(crate) fn format_effective_execution_posture(posture: &EffectiveExecutionPosture) -> String {
-    let warning = if posture.broad_or_off {
-        "\nWARNING: BROADER/OFF posture selected or direct execution is effective; stronger per-action controls still apply."
+pub(crate) fn session_execution_posture(
+    project_root: &Path,
+    config: &crate::config::NibConfig,
+    session: Option<&Session>,
+) -> Result<EffectiveExecutionPosture, &'static str> {
+    use crate::sandbox::SandboxLevel;
+    use crate::tools::executor::{permission_mode_from_name, permission_mode_label};
+
+    let mut execution = config.execution.clone();
+    if let Some(saved) = session.and_then(|session| session.sandbox.as_deref()) {
+        let level = SandboxLevel::parse(saved)
+            .ok_or("Sandbox refused: invalid saved level. Use /sandbox default.")?;
+        if level == SandboxLevel::FullAccess
+            && !crate::tools::permission_rules::project_trusted(project_root)
+        {
+            return Err(
+                "Sandbox refused: full-access requires project trust. Use /sandbox default.",
+            );
+        }
+        execution.sandbox = level.as_str().to_string();
+        execution.sandbox_explicit = true;
+    }
+    let mut approvals = config.approvals.clone();
+    if let Some(mode) = session
+        .and_then(|session| session.permission_mode.as_deref())
+        .and_then(permission_mode_from_name)
+    {
+        approvals.mode = permission_mode_label(mode).to_string();
+    }
+    Ok(ToolExecutor::effective_execution_posture(
+        project_root,
+        execution,
+        &approvals,
+    ))
+}
+
+pub(crate) fn format_effective_execution_posture(
+    config: &crate::config::ApprovalsConfig,
+    posture: Result<EffectiveExecutionPosture, &'static str>,
+) -> String {
+    use crate::tools::executor::{approval_mode_from_config, permission_mode_label};
+
+    let preset = permission_mode_label(approval_mode_from_config(config));
+    let posture = match posture {
+        Ok(posture) => posture,
+        Err(refusal) => return format!("Configured approval preset: {preset}\n{refusal}"),
+    };
+    let warning = if posture.effective_approval_mode == "auto" {
+        "\nWARNING: Approval prompts skipped for actions allowed by the sandbox and rules."
     } else {
         ""
     };
     format!(
-        "Configured approval preset: {}\nEffective execution posture:\n  approval behavior: {}\n  provider: {}\n  profile: {}\n  network: {}\n  sandbox level: {}\n  mutation plan gate: {}\n  mutation managed-owned-worktree gate: {}\n  platform sandbox: {}\n  instruction boundary: {}\nPer-action AGENTS.md, skill, tool policy, worktree, and platform controls may only tighten this posture; the configured preset never overrides them.{warning}",
-        bounded_status_value(&posture.configured_approval_preset),
+        "Configured approval preset: {preset}\nEffective execution posture:\n  approval behavior: {}\n  provider: {}\n  profile: {}\n  network: {}\n  sandbox level: {}\n  mutation plan gate: {}\n  mutation managed-owned-worktree gate: {}\n  platform sandbox: {}\n  instruction boundary: {}\nPer-action AGENTS.md, skill, tool policy, worktree, and platform controls may only tighten this posture; the configured preset never overrides them.{warning}",
         posture.effective_approval_mode,
         bounded_status_value(&posture.provider),
         bounded_status_value(&posture.profile),
@@ -1723,14 +1770,14 @@ pub(crate) fn format_effective_execution_posture(posture: &EffectiveExecutionPos
         match posture.sandbox_note {
             Some(note) => format!(
                 "{}; full-access is not applied: {note}",
-                sandbox_level_label(posture)
+                sandbox_level_label(&posture)
             ),
-            None => sandbox_level_label(posture),
+            None => sandbox_level_label(&posture),
         },
         if posture.mutation_plan_gate { "required" } else { "not configured" },
         if posture.mutation_owned_worktree_gate { "required for tool-declared mutations" } else { "not required; sessions work in place unless /worktree is used" },
-        sandbox_posture_label(posture),
-        instruction_posture_label(posture),
+        sandbox_posture_label(&posture),
+        instruction_posture_label(&posture),
     )
 }
 
@@ -1828,6 +1875,8 @@ pub struct TuiChrome {
     pub approval: String,
     /// The sandbox level label (T080 phase 6), from [`sandbox_level_label`].
     pub sandbox: String,
+    pub(crate) sandbox_explicit: bool,
+    pub(crate) skip_permissions: bool,
     pub agent_mode: String,
     /// Other live nib sessions in this folder (T080 section 6), refreshed
     /// every frame from presence heartbeats rather than cached.
@@ -1845,6 +1894,8 @@ impl TuiChrome {
             context: "ctx ?".to_string(),
             approval: "ask".to_string(),
             sandbox: "workspace-write".to_string(),
+            sandbox_explicit: false,
+            skip_permissions: false,
             agent_mode: "idle".to_string(),
             other_sessions: 0,
             keymap: crate::config::keymap::TuiConfig::default(),
@@ -1859,6 +1910,8 @@ impl TuiChrome {
             context: "ctx ?".to_string(),
             approval: "-".to_string(),
             sandbox: "-".to_string(),
+            sandbox_explicit: false,
+            skip_permissions: false,
             agent_mode: "idle".to_string(),
             other_sessions: 0,
             keymap: crate::config::keymap::TuiConfig::default(),
@@ -1882,11 +1935,7 @@ pub fn format_tui_interaction_chrome(
             bounded_sensitive_status_value(&error, &sensitive_values)
         )
     })?;
-    let posture = ToolExecutor::effective_execution_posture(
-        project_root,
-        config.execution.clone(),
-        &config.approvals,
-    );
+    let posture = session_execution_posture(project_root, &config, session);
     let folder = bounded_sensitive_status_value(&folder_label(project_root), &sensitive_values);
     // In a session worktree the status line says `worktree`, also before the
     // worktree is created; in place it shows the folder's branch.
@@ -1911,22 +1960,23 @@ pub fn format_tui_interaction_chrome(
         window,
         crate::context::snapshot::OccupancyStyle::Compact,
     );
-    // The session permission mode (Shift+Tab or /mode) wins over the
-    // configured approval mode; both are shown with permission-mode names.
-    let approval = session
-        .and_then(|session| session.permission_mode.as_deref())
-        .or(Some(posture.effective_approval_mode))
-        .and_then(crate::tools::executor::permission_mode_from_name)
-        .map(|mode| crate::tools::executor::permission_mode_label(mode).to_string())
-        .unwrap_or_else(|| posture.effective_approval_mode.to_string());
-    let sandbox = sandbox_level_label(&posture);
+    let (approval, sandbox) = match posture {
+        Ok(posture) => (
+            posture.effective_approval_mode,
+            sandbox_level_label(&posture),
+        ),
+        Err(refusal) => ("-", refusal.to_string()),
+    };
     Ok(TuiChrome {
         folder,
         branch,
         model,
         context,
-        approval,
+        approval: approval.to_string(),
         sandbox,
+        sandbox_explicit: config.execution.sandbox_explicit
+            || session.is_some_and(|session| session.sandbox.is_some()),
+        skip_permissions: approval == "auto",
         agent_mode: "idle".to_string(),
         other_sessions: 0,
         keymap: config.tui,
