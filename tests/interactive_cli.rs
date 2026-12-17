@@ -20,10 +20,17 @@ fn configured_project() -> TempDir {
 }
 
 fn run_with_input(project: &Path, args: &[&str], input: &[u8]) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_nib"))
-        .args(args)
-        .env("NIB_NO_UPDATE_CHECK", "1")
-        .current_dir(project)
+    run_piped(nib_command(project).args(args), input)
+}
+
+fn nib_command(project: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_nib"));
+    command.env("NIB_NO_UPDATE_CHECK", "1").current_dir(project);
+    command
+}
+
+fn run_piped(command: &mut Command, input: &[u8]) -> Output {
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -64,8 +71,105 @@ fn root_and_chat_use_the_plain_renderer_when_stdout_is_not_a_terminal() {
         );
         let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
         assert!(stdout.contains("mode: plain"), "args={args:?}: {stdout}");
+        assert!(stdout.contains("approval behavior: ask"), "{stdout}");
+        assert!(
+            stdout.contains("sandbox level: workspace-write"),
+            "{stdout}"
+        );
+        assert!(!stdout.contains("Approval prompts skipped"), "{stdout}");
         assert_eq!(session_count(project.path()), 1, "args={args:?}");
     }
+}
+
+#[test]
+fn redirected_plain_applies_and_preserves_startup_posture() {
+    let home = tempdir().expect("isolated NIB_HOME");
+    let project = configured_project();
+    let store = configure_fixture_session_store(project.path());
+    let run = |args: &[&str], input: &[u8]| {
+        run_piped(
+            nib_command(project.path())
+                .env("NIB_HOME", home.path())
+                .args(args),
+            input,
+        )
+    };
+    let output = run(
+        &[
+            "chat",
+            "--permission-mode",
+            "accept-edits",
+            "--sandbox",
+            "read-only",
+        ],
+        b"/permissions trust\n/quit\n",
+    );
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("approval behavior: accept-edits"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("sandbox level: read-only"), "{stdout}");
+
+    let id = store
+        .list_result()
+        .expect("sessions")
+        .pop()
+        .expect("session id");
+    let output = run(&["--session", &id], b"/quit\n");
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("approval behavior: accept-edits"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("sandbox level: read-only"), "{stdout}");
+
+    let output = run(
+        &[
+            "--session",
+            &id,
+            "--dangerously-skip-permissions",
+            "--sandbox",
+            "full-access",
+        ],
+        b"/quit\n",
+    );
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("approval behavior: auto"), "{stdout}");
+    assert!(
+        stdout.contains("WARNING: Approval prompts skipped"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("FULL ACCESS (no sandbox)"), "{stdout}");
+    let session = store.load(&id).expect("updated session");
+    assert_eq!(session.permission_mode.as_deref(), Some("auto"));
+    assert_eq!(session.sandbox.as_deref(), Some("full-access"));
+}
+
+#[test]
+fn redirected_plain_refuses_untrusted_full_access_before_session_creation() {
+    let project = configured_project();
+    let output = run_with_input(
+        project.path(),
+        &[
+            "--dangerously-skip-permissions",
+            "--sandbox",
+            "full-access",
+            "--run",
+            "inspect",
+        ],
+        b"",
+    );
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("full-access requires a trusted project"),
+        "{stderr}"
+    );
+    assert_eq!(session_count(project.path()), 0);
 }
 
 #[test]
@@ -383,7 +487,6 @@ fn redirected_copy_reports_unavailable_without_clipboard_escapes() {
     assert!(!stderr.contains('\u{1b}'), "{stderr:?}");
 }
 
-#[cfg(unix)]
 fn initialize_interrupt_repository(project: &Path) {
     let git_status = Command::new("git")
         .args(["init", "-q"])
@@ -886,13 +989,12 @@ fn failed_plain_child_diagnostic(child: &mut std::process::Child) -> String {
     )
 }
 
-/// T080 phase 6: a run with no input (stdin `/dev/null`, as under cron or CI)
-/// denies a prompt at once instead of waiting, and runs nothing.
-#[test]
-fn one_shot_without_input_denies_prompts_instead_of_waiting() {
-    let project = configured_project();
-    initialize_interrupt_repository(project.path());
-    let mut child = Command::new(env!("CARGO_BIN_EXE_nib"))
+fn run_closed_approval_fixture(project: &Path, home: Option<&Path>, flags: &[&str]) -> Output {
+    let mut command = nib_command(project);
+    if let Some(home) = home {
+        command.env("NIB_HOME", home);
+    }
+    let mut child = command
         .args([
             "run",
             "one-shot interrupt approval",
@@ -902,11 +1004,8 @@ fn one_shot_without_input_denies_prompts_instead_of_waiting() {
             "mock-model",
             "--max-steps",
             "3",
-            "--permission-mode",
-            "ask",
         ])
-        .env("NIB_NO_UPDATE_CHECK", "1")
-        .current_dir(project.path())
+        .args(flags)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -920,20 +1019,125 @@ fn one_shot_without_input_denies_prompts_instead_of_waiting() {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    let output = child.wait_with_output().expect("headless output");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains("permission=ask sandbox=workspace-write"),
-        "{stdout}"
-    );
-    assert!(!project.path().join("one-shot-approval-ran.txt").exists());
-    let store = SessionStore::for_project(project.path()).expect("session store");
+    child.wait_with_output().expect("headless output")
+}
+
+fn configure_fixture_session_store(project: &Path) -> SessionStore {
+    let mut config = nib::config::load_nib_config_full(project).expect("fixture config");
+    config.profiles.active.push(nib::config::ProfileConfig {
+        id: "default".into(),
+        root: ".".into(),
+        state_dir: Some(".nib/fixture-state".into()),
+        ..Default::default()
+    });
+    save_nib_config_full(project, &mut config).expect("fixture state directory");
+    SessionStore::at_dir(project.join(".nib/fixture-state/sessions"))
+}
+
+fn approval_fixture_result(store: &SessionStore) -> serde_json::Value {
     let session_id = store
         .list_result()
         .expect("sessions")
         .pop()
         .expect("run session");
-    let session = store.load(&session_id).expect("headless session");
-    let recorded = serde_json::to_string(&session.tool_calls).expect("tool calls");
-    assert!(recorded.contains("no input to ask on"), "{recorded}");
+    store
+        .load(&session_id)
+        .expect("run session")
+        .tool_calls
+        .into_iter()
+        .find(|call| call.tool_name.as_deref() == Some("run_terminal"))
+        .expect("recorded terminal attempt")
+        .result
+        .expect("terminal result")
+}
+
+#[test]
+#[cfg(unix)]
+fn one_shot_without_input_denies_prompts_instead_of_waiting() {
+    for (mode, reason) in [
+        ("ask", "no input to ask on"),
+        ("policy", "no matching allow policy"),
+    ] {
+        let project = configured_project();
+        initialize_interrupt_repository(project.path());
+        let output =
+            run_closed_approval_fixture(project.path(), None, &["--permission-mode", mode]);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains(&format!("permission={mode} sandbox=workspace-write")),
+            "{output:?}"
+        );
+        assert!(!project.path().join("one-shot-approval-ran.txt").exists());
+        let store = SessionStore::for_project(project.path()).expect("session store");
+        let result = approval_fixture_result(&store);
+        assert_eq!(result["approval"]["granted"], false, "{result}");
+        assert!(
+            result["approval"]["note"]
+                .as_str()
+                .is_some_and(|error| error.contains(reason)),
+            "{result}"
+        );
+        if mode == "policy" {
+            assert_eq!(result["approval"]["source"], "policy", "{result}");
+        }
+    }
+}
+
+#[test]
+fn one_shot_skip_permissions_honors_each_deny_layer() {
+    use serde_json::json;
+
+    for (source, reason) in [
+        ("config.toml", "user deny rule"),
+        ("permissions.json", "project deny rule"),
+        ("AGENTS.md", "AGENTS.md:1"),
+    ] {
+        let home = tempdir().expect("isolated NIB_HOME");
+        let project = configured_project();
+        let root = project.path().canonicalize().expect("canonical project");
+        initialize_interrupt_repository(&root);
+        let store = configure_fixture_session_store(&root);
+
+        let rule = "run_terminal(touch one-shot-approval-ran.txt)";
+        match source {
+            "config.toml" => std::fs::write(
+                home.path().join(source),
+                format!("[permissions]\ndeny = [\"{rule}\"]\n"),
+            ),
+            "permissions.json" => std::fs::write(
+                home.path().join(source),
+                json!({"version": 1, "projects": {(root.display().to_string()): {"deny": [rule]}}})
+                    .to_string(),
+            ),
+            _ => std::fs::write(
+                root.join(source),
+                "nib-policy: deny run_terminal touch one-shot-approval-ran.txt\n",
+            ),
+        }
+        .expect("deny fixture");
+
+        let output = run_closed_approval_fixture(
+            &root,
+            Some(home.path()),
+            &["--dangerously-skip-permissions"],
+        );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("permission=auto sandbox=workspace-write"),
+            "{output:?}"
+        );
+        assert!(
+            stdout.contains("warning: approval prompts skipped"),
+            "{stdout}"
+        );
+        let result = approval_fixture_result(&store);
+        assert_eq!(result["success"], false, "{result}");
+        assert_eq!(result["approval"]["granted"], false, "{result}");
+        assert_eq!(result["approval"]["source"], "policy", "{result}");
+        let note = result["approval"]["note"]
+            .as_str()
+            .expect("policy denial reason");
+        assert!(note.contains(reason), "{source}: {result}");
+        assert!(!root.join("one-shot-approval-ran.txt").exists(), "{source}");
+    }
 }

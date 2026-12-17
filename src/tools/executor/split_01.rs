@@ -143,7 +143,7 @@ impl ToolExecutor {
             || leveled.boundaries.network == "enabled";
         EffectiveExecutionPosture {
             configured_approval_preset: approvals_config.mode.clone(),
-            effective_approval_mode: approval_mode_label(approval_mode),
+            effective_approval_mode: permission_mode_label(approval_mode),
             provider: leveled.provider,
             profile: leveled.default_profile,
             network: leveled.boundaries.network,

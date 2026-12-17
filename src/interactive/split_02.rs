@@ -1,6 +1,7 @@
 //! T043 split.
 
 use super::*;
+use crate::sandbox::SandboxLevel;
 
 pub fn format_interaction_chrome(
     project_root: &Path,
@@ -19,11 +20,6 @@ pub fn format_interaction_chrome(
             bounded_sensitive_status_value(&error, &sensitive_values)
         )
     })?;
-    let posture = ToolExecutor::effective_execution_posture(
-        project_root,
-        config.execution.clone(),
-        &config.approvals,
-    );
     let provider = bounded_sensitive_status_value(&diagnostics.provider, &sensitive_values);
     let model = bounded_sensitive_status_value(&diagnostics.model, &sensitive_values);
     let transport = diagnostics.transport;
@@ -40,15 +36,9 @@ pub fn format_interaction_chrome(
             bounded_sensitive_status_value(name, &sensitive_values)
         )
     };
-    let origin = if session
-        .and_then(|session| session.forked_from.as_deref())
-        .is_some()
-    {
+    let origin = if session.is_some_and(|session| session.forked_from.is_some()) {
         "forked"
-    } else if session
-        .and_then(|session| session.messages.first())
-        .is_some()
-    {
+    } else if session.is_some_and(|session| !session.messages.is_empty()) {
         "resumed"
     } else {
         "local"
@@ -84,15 +74,26 @@ pub fn format_interaction_chrome(
         })
         .unwrap_or_default();
     let context_used = persisted_context_usage(session, config.llm.context_length);
+    let execution_status = match session_execution_posture(project_root, &config, session) {
+        Ok(posture) => format!(
+            "effective {}/{}:{} net {} sandbox {} ({}){}",
+            posture.effective_approval_mode,
+            bounded_sensitive_status_value(&posture.provider, &sensitive_values),
+            bounded_sensitive_status_value(&posture.profile, &sensitive_values),
+            bounded_sensitive_status_value(&posture.network, &sensitive_values),
+            sandbox_level_label(&posture),
+            sandbox_posture_label(&posture),
+            if posture.effective_approval_mode == "auto" {
+                " · Approval prompts skipped"
+            } else {
+                ""
+            },
+        ),
+        Err(refusal) => refusal.to_string(),
+    };
     let status = format!(
-        "{}  ·  {provider}/{model} transport {transport} reasoning {reasoning}  ·  effective {}/{}:{} net {} sandbox {} ({})  ·  context ~{context_used}/{}  ·  queue {queued}{plan}",
+        "{}  ·  {provider}/{model} transport {transport} reasoning {reasoning}  ·  {execution_status}  ·  context ~{context_used}/{}  ·  queue {queued}{plan}",
         bounded_sensitive_status_value(lifecycle, &sensitive_values),
-        posture.effective_approval_mode,
-        bounded_sensitive_status_value(&posture.provider, &sensitive_values),
-        bounded_sensitive_status_value(&posture.profile, &sensitive_values),
-        bounded_sensitive_status_value(&posture.network, &sensitive_values),
-        sandbox_level_label(&posture),
-        sandbox_posture_label(&posture),
         config.llm.context_length,
     );
     Ok((header, status))
@@ -123,14 +124,10 @@ pub fn format_session_status(
     let config = load_nib_config_full(project_root)
         .map_err(|error| bounded_status_value(&error.to_string()))?;
     let escalation = crate::agent::r#loop::format_escalation_status(&config, session.as_ref());
-    let posture = ToolExecutor::effective_execution_posture(
-        project_root,
-        config.execution,
-        &config.approvals,
-    );
+    let posture = session_execution_posture(project_root, &config, session.as_ref());
     Ok(format!(
         "{header}\n{status}\n{}\n{escalation}\n{}\n{}",
-        format_effective_execution_posture(&posture),
+        format_effective_execution_posture(&config.approvals, posture),
         format_verification_status(session.as_ref(), store.public_sensitive_values()),
         format_current_plan(session.as_ref(), store.public_sensitive_values()),
     ))
@@ -595,6 +592,10 @@ pub(crate) fn fork_session(
             // A fork keeps its permission mode, except `auto`, which must be
             // chosen again explicitly.
             session.permission_mode = source.permission_mode.clone().filter(|mode| mode != "auto");
+            session.sandbox = source
+                .sandbox
+                .clone()
+                .filter(|level| SandboxLevel::parse(level) != Some(SandboxLevel::FullAccess));
             // A fork of a worktree session gets its own worktree.
             session.workspace = source.workspace.clone();
             session.queued_follow_ups.clear();
@@ -684,29 +685,23 @@ pub(crate) fn rename_session(
     Ok(format!("Renamed session {session_id} to '{name}'."))
 }
 
-pub(crate) fn set_approval_mode(project_root: &Path, mode: &str) -> Result<String, String> {
-    let mode = mode.trim().to_ascii_lowercase();
-    if !matches!(mode.as_str(), "manual" | "smart" | "policy" | "off") {
-        return Err(
-            "usage: /permissions [manual|smart|policy|off|trust|untrust|allow <rule>|ask <rule>|deny <rule>|remove <rule>]"
-                .to_string(),
-        );
+fn project_permission_mode(command: &str) -> Option<&str> {
+    match command {
+        "manual" => Some("ask"),
+        "smart" => Some("accept-edits"),
+        "off" => Some("auto"),
+        "ask" | "accept-edits" | "auto" | "plan" | "policy" => Some(command),
+        _ => None,
     }
-    // The preset is the user's choice for this project, kept in nib's user
-    // home: a project's own files cannot relax its approvals (T082).
-    crate::config::update_project_settings(project_root, {
-        let selected = mode.clone();
-        move |settings| {
-            settings.approvals.mode = Some(selected);
-            Ok(())
-        }
-    })
-    .map_err(|error| format!("failed saving permissions: {error}"))?;
-    Ok(format!(
-        "Configured approval preset set to '{}'. Stronger controls remain in force.\n{}",
-        bounded_status_value(&mode),
-        format_permissions(project_root)?
-    ))
+}
+
+fn valid_permissions_selection(command: &str, has_rule: bool) -> bool {
+    match command {
+        "allow" | "deny" | "remove" => has_rule,
+        "ask" => true,
+        "trust" | "untrust" => !has_rule,
+        _ => !has_rule && project_permission_mode(command).is_some(),
+    }
 }
 
 /// The permission mode the session's next run uses: the session override set
@@ -745,7 +740,7 @@ pub(crate) fn set_session_permission_mode(
             None
         } else {
             let mode = crate::tools::executor::permission_mode_from_name(&selection)
-                .ok_or("usage: /mode [ask|accept-edits|plan|auto|policy|default]")?;
+                .ok_or_else(|| format!("usage: {}", find_command_spec("mode").unwrap().usage))?;
             Some(crate::tools::executor::permission_mode_label(mode).to_string())
         };
         store
@@ -802,17 +797,110 @@ pub(crate) fn cycle_session_permission_mode(
     Ok(next)
 }
 
-pub(crate) fn format_permissions(project_root: &Path) -> Result<String, String> {
+fn sandbox_boundary_pin(
+    project_root: &Path,
+    config: &crate::config::NibConfig,
+) -> Option<&'static str> {
+    let mut execution = config.execution.clone();
+    execution.sandbox = SandboxLevel::FullAccess.as_str().to_string();
+    execution.sandbox_explicit = true;
+    let candidate =
+        ToolExecutor::effective_execution_posture(project_root, execution, &config.approvals);
+    (candidate.sandbox != SandboxLevel::FullAccess).then(|| {
+        candidate
+            .sandbox_note
+            .unwrap_or(match candidate.instruction_posture {
+                InstructionExecutionPosture::Tightened => {
+                    "project instructions tighten the sandbox"
+                }
+                InstructionExecutionPosture::InvalidFailClosed => {
+                    "an invalid project directive keeps the sandbox in force"
+                }
+                InstructionExecutionPosture::Configured => {
+                    "the effective boundary keeps the sandbox in force"
+                }
+            })
+    })
+}
+
+fn session_sandbox_command(
+    project_root: &Path,
+    store: &SessionStore,
+    session_id: &str,
+    selection: Option<&str>,
+) -> Result<String, String> {
+    use crate::tools::permission_rules::project_trusted;
+
+    let level = match selection.map(str::to_ascii_lowercase).as_deref() {
+        None | Some("default") => None,
+        Some(value) => Some(
+            SandboxLevel::parse(value)
+                .filter(|level| level.as_str() == value)
+                .ok_or_else(|| format!("usage: {}", find_command_spec("sandbox").unwrap().usage))?,
+        ),
+    };
+    if selection.is_some() {
+        let _idle = store
+            .try_acquire_run_lease(session_id)
+            .map_err(|error| error.to_string())?;
+        if level == Some(SandboxLevel::FullAccess) {
+            if !project_trusted(project_root) {
+                return Err(
+                    "Sandbox full-access requires a trusted project (/permissions trust)."
+                        .to_string(),
+                );
+            }
+            let config = load_nib_config_full(project_root)
+                .map_err(|error| bounded_status_value(&error.to_string()))?;
+            if let Some(reason) = sandbox_boundary_pin(project_root, &config) {
+                return Err(format!("Sandbox full-access refused: {reason}."));
+            }
+        }
+        store
+            .update_session(session_id, |session| {
+                session.sandbox = level.map(|level| level.as_str().to_string());
+                Ok(())
+            })
+            .map_err(|error| format!("failed to set session sandbox: {error}"))?;
+    }
+    let session = store
+        .load_result(session_id)
+        .map_err(|error| error.to_string())?;
     let config = load_nib_config_full(project_root)
         .map_err(|error| bounded_status_value(&error.to_string()))?;
-    let posture = ToolExecutor::effective_execution_posture(
-        project_root,
-        config.execution,
-        &config.approvals,
-    );
+    let source = if session
+        .as_ref()
+        .is_some_and(|session| session.sandbox.is_some())
+    {
+        "this session"
+    } else {
+        "configured default"
+    };
+    let level = match session_execution_posture(project_root, &config, session.as_ref()) {
+        Ok(posture) => format!("Sandbox: {} ({source})", sandbox_level_label(&posture)),
+        Err(refusal) => format!("{refusal} Source: {source}."),
+    };
+    let trust = if project_trusted(project_root) {
+        "trusted"
+    } else {
+        "untrusted"
+    };
+    let pin = sandbox_boundary_pin(project_root, &config).unwrap_or("none");
+    Ok(format!(
+        "{level}\nProject trust: {trust}\nSandbox boundary pin: {pin}"
+    ))
+}
+
+pub(crate) fn format_permissions(
+    project_root: &Path,
+    session: Option<&Session>,
+) -> Result<String, String> {
+    let config = load_nib_config_full(project_root)
+        .map_err(|error| bounded_status_value(&error.to_string()))?;
+    let posture = session_execution_posture(project_root, &config, session);
     Ok(format!(
         "{}\n{}",
-        format_effective_execution_posture(&posture),
+        format_effective_execution_posture(&config.approvals, posture),
         format_permission_rules(project_root)
     ))
 }
@@ -875,15 +963,44 @@ pub(crate) fn format_permission_rules(project_root: &Path) -> String {
 
 /// `/permissions <mode>`, `trust`, `untrust`, `allow|ask|deny <rule>` and
 /// `remove <rule>`. Rule and trust changes apply from the next request.
-pub(crate) fn edit_permissions(project_root: &Path, selection: &str) -> Result<String, String> {
+pub(crate) fn edit_permissions(
+    project_root: &Path,
+    store: &SessionStore,
+    session_id: &str,
+    selection: Option<&str>,
+) -> Result<String, String> {
     use crate::tools::permission_rules::{
         add_project_rule, remove_project_rule, set_project_trust, RuleEffect,
+    };
+    let session = store
+        .load_result(session_id)
+        .map_err(|error| error.to_string())?;
+    let Some(selection) = selection else {
+        return format_permissions(project_root, session.as_ref());
     };
     let selection = selection.trim();
     let (command, rule) = selection
         .split_once(char::is_whitespace)
         .map_or((selection, ""), |(command, rule)| (command, rule.trim()));
     let command = command.to_ascii_lowercase();
+    if !valid_permissions_selection(&command, !rule.is_empty()) {
+        return Err(format!(
+            "usage: {}",
+            find_command_spec("permissions").unwrap().usage
+        ));
+    }
+    if let Some(mode) = project_permission_mode(&command).filter(|_| rule.is_empty()) {
+        // The default lives in the user's project settings (T082).
+        crate::config::update_project_settings(project_root, |settings| {
+            settings.approvals.mode = Some(mode.to_string());
+            Ok(())
+        })
+        .map_err(|error| format!("failed saving permissions: {error}"))?;
+        return Ok(format!(
+            "Configured approval preset set to '{mode}'. Stronger controls remain in force.\n{}",
+            format_permissions(project_root, session.as_ref())?
+        ));
+    }
     let outcome = match command.as_str() {
         "trust" | "untrust" => {
             let trusted = command == "trust";
@@ -920,7 +1037,7 @@ pub(crate) fn edit_permissions(project_root: &Path, selection: &str) -> Result<S
                 ));
             }
         }
-        _ => return set_approval_mode(project_root, selection),
+        _ => unreachable!("permission selection validated above"),
     };
     Ok(format!(
         "{outcome} Changes apply from the next request.\n{}",
@@ -1218,23 +1335,22 @@ pub fn parse_interactive_command(input: &str) -> Result<Option<InteractiveComman
 
     let parsed = match command {
         "keymap" => InteractiveCommand::Keymap { arguments },
-        "quit" if arguments.is_empty() => InteractiveCommand::Quit,
-        "help" if arguments.is_empty() => InteractiveCommand::Help,
-        "status" if arguments.is_empty() => InteractiveCommand::Status,
+        "quit" => InteractiveCommand::Quit,
+        "help" => InteractiveCommand::Help,
+        "status" => InteractiveCommand::Status,
         "context" if arguments.is_empty() => InteractiveCommand::Context { details: false },
         "context" if arguments.len() == 1 && arguments[0].eq_ignore_ascii_case("details") => {
             InteractiveCommand::Context { details: true }
         }
-        "providers" if arguments.is_empty() => InteractiveCommand::Providers,
+        "providers" => InteractiveCommand::Providers,
         "mode" => InteractiveCommand::Mode {
             selection: arguments.first().cloned(),
         },
         "permissions" => InteractiveCommand::Permissions {
-            selection: if arguments.is_empty() {
-                None
-            } else {
-                Some(arguments.join(" "))
-            },
+            selection: (!arguments.is_empty()).then(|| arguments.join(" ")),
+        },
+        "sandbox" => InteractiveCommand::Sandbox {
+            selection: arguments.first().cloned(),
         },
         "review" if arguments.is_empty() => InteractiveCommand::Review,
         "diff" if arguments.is_empty() => InteractiveCommand::Diff,
@@ -1316,19 +1432,9 @@ pub(crate) fn validate_interactive_arguments(
                         .any(|candidate| candidate.eq_ignore_ascii_case(argument))
                 })
         }
-        InteractiveArgumentSchema::PermissionRules => match arguments.first() {
-            None => true,
-            Some(first) => {
-                let first = first.to_ascii_lowercase();
-                match first.as_str() {
-                    "allow" | "ask" | "deny" | "remove" => arguments.len() >= 2,
-                    "manual" | "smart" | "policy" | "off" | "trust" | "untrust" => {
-                        arguments.len() == 1
-                    }
-                    _ => false,
-                }
-            }
-        },
+        InteractiveArgumentSchema::PermissionRules => arguments.first().is_none_or(|first| {
+            valid_permissions_selection(&first.to_ascii_lowercase(), arguments.len() > 1)
+        }),
         InteractiveArgumentSchema::Skills | InteractiveArgumentSchema::Mcp => true,
     };
     if valid {
@@ -1412,18 +1518,18 @@ pub fn execute_interactive_command_in_state(
         InteractiveCommand::Context { details } => Ok(InteractiveEffect::Output(
             format_context_monitor(project_root, store, session_id, details)?,
         )),
-        InteractiveCommand::Permissions { selection: None } => {
-            Ok(InteractiveEffect::Output(format_permissions(project_root)?))
+        InteractiveCommand::Permissions { selection } => {
+            edit_permissions(project_root, store, session_id, selection.as_deref())
+                .map(InteractiveEffect::Output)
         }
-        InteractiveCommand::Mode { selection } => Ok(InteractiveEffect::Output(
-            set_session_permission_mode(project_root, store, session_id, selection.as_deref())?,
-        )),
-        InteractiveCommand::Permissions {
-            selection: Some(selection),
-        } => Ok(InteractiveEffect::Output(edit_permissions(
-            project_root,
-            &selection,
-        )?)),
+        InteractiveCommand::Mode { selection } => {
+            set_session_permission_mode(project_root, store, session_id, selection.as_deref())
+                .map(InteractiveEffect::Output)
+        }
+        InteractiveCommand::Sandbox { selection } => {
+            session_sandbox_command(project_root, store, session_id, selection.as_deref())
+                .map(InteractiveEffect::Output)
+        }
         InteractiveCommand::Review | InteractiveCommand::Diff => {
             Ok(InteractiveEffect::Output(bounded_session_workspace_diff(
                 project_root,

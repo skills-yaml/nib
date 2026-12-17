@@ -1,6 +1,36 @@
 //! Agent loop internals.
 
 use super::*;
+use crate::config::ExecutionConfig;
+use crate::sandbox::SandboxLevel;
+use crate::tools::permission_rules::project_trusted;
+
+fn resolve_sandbox_override(
+    mut execution: ExecutionConfig,
+    cli: Option<SandboxLevel>,
+    saved: Option<&str>,
+    project_root: &Path,
+) -> Result<ExecutionConfig, String> {
+    let level = match (cli, saved) {
+        (Some(level), _) => level,
+        (None, Some(saved)) => {
+            let level = SandboxLevel::parse(saved).ok_or_else(|| {
+                format!(
+                    "invalid saved session sandbox; expected {}",
+                    SandboxLevel::NAMES
+                )
+            })?;
+            if level == SandboxLevel::FullAccess && !project_trusted(project_root) {
+                return Err("saved full-access sandbox requires a trusted project".to_string());
+            }
+            level
+        }
+        (None, None) => return Ok(execution),
+    };
+    execution.sandbox = level.as_str().to_string();
+    execution.sandbox_explicit = true;
+    Ok(execution)
+}
 
 #[expect(clippy::too_many_lines, reason = "legacy function recorded by T044")]
 pub(crate) async fn run_agent_loop_inner(
@@ -223,6 +253,14 @@ pub(crate) async fn run_agent_loop_inner(
         }
     }
 
+    let execution = resolve_sandbox_override(
+        nib_cfg.execution.clone(),
+        cfg.sandbox,
+        session_before_request.sandbox.as_deref(),
+        &project_root,
+    )?;
+    let executor = ToolExecutor::new(project_root.clone(), execution);
+
     if cfg.continuation_plan_id.is_none() {
         invalidate_nonresumable_plan(&store, session_id, &normalized_goal)?;
     }
@@ -238,12 +276,7 @@ pub(crate) async fn run_agent_loop_inner(
     } else {
         None
     };
-    let mut execution = nib_cfg.execution.clone();
-    if let Some(sandbox) = cfg.sandbox {
-        execution.sandbox = sandbox.as_str().to_string();
-        execution.sandbox_explicit = true;
-    }
-    let mut executor = ToolExecutor::new(project_root.clone(), execution)
+    let mut executor = executor
         .with_auto_approve(cfg.auto_approve)
         .with_terminal_config(&nib_cfg.terminal)
         .with_approvals_config(&nib_cfg.approvals)
@@ -1923,4 +1956,76 @@ pub(crate) async fn run_agent_loop_inner(
         bound_reached,
         trace,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tools::permission_rules::{set_project_trust, TestNibHome};
+
+    #[test]
+    fn cli_sandbox_overrides_saved_value_in_an_untrusted_project() {
+        let project = tempfile::tempdir().unwrap();
+        let execution = resolve_sandbox_override(
+            ExecutionConfig::default(),
+            Some(SandboxLevel::FullAccess),
+            Some("read-only"),
+            project.path(),
+        )
+        .unwrap();
+        assert_eq!(execution.sandbox, "full-access");
+        assert!(execution.sandbox_explicit);
+    }
+
+    #[test]
+    fn saved_sandbox_overrides_configuration_and_is_canonicalized() {
+        let execution = resolve_sandbox_override(
+            ExecutionConfig::default(),
+            None,
+            Some("read_only"),
+            Path::new("."),
+        )
+        .unwrap();
+        assert_eq!(execution.sandbox, "read-only");
+        assert!(execution.sandbox_explicit);
+    }
+
+    #[test]
+    fn no_sandbox_override_keeps_configuration() {
+        let configured = ExecutionConfig {
+            sandbox: "read-only".into(),
+            ..ExecutionConfig::default()
+        };
+        let execution =
+            resolve_sandbox_override(configured.clone(), None, None, Path::new(".")).unwrap();
+        assert_eq!(execution, configured);
+    }
+
+    #[test]
+    fn invalid_saved_sandbox_is_refused() {
+        let error = resolve_sandbox_override(
+            ExecutionConfig::default(),
+            None,
+            Some("invalid"),
+            Path::new("."),
+        )
+        .unwrap_err();
+        assert!(error.contains("invalid saved session sandbox"));
+    }
+
+    #[test]
+    fn saved_full_access_requires_project_trust() {
+        let _home = TestNibHome::isolated();
+        let project = tempfile::tempdir().unwrap();
+        let execution = ExecutionConfig::default();
+        let saved = Some("danger-full-access");
+        let error =
+            resolve_sandbox_override(execution.clone(), None, saved, project.path()).unwrap_err();
+        assert!(error.contains("requires a trusted project"));
+
+        set_project_trust(project.path(), true).unwrap();
+        let execution = resolve_sandbox_override(execution, None, saved, project.path()).unwrap();
+        assert_eq!(execution.sandbox, "full-access");
+        assert!(execution.sandbox_explicit);
+    }
 }

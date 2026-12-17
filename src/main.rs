@@ -1,4 +1,7 @@
+use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Parser, Subcommand};
+use nib::sandbox::SandboxLevel;
+use nib::tools::{executor::permission_mode_from_name, models::ApprovalMode};
 use nib::{mcp_cmd, skill_cmd};
 use std::path::PathBuf;
 use std::process;
@@ -15,6 +18,33 @@ mod run;
 mod task_cmd;
 mod updater;
 mod version;
+
+#[derive(clap::Args, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct PermissionArgs {
+    /// Set the permission mode for this session or run
+    #[arg(long, value_parser = PossibleValuesParser::new(["plan", "ask", "accept-edits", "auto", "policy"])
+        .map(|name| permission_mode_from_name(&name).expect("canonical permission mode")))]
+    permission_mode: Option<ApprovalMode>,
+
+    /// Set the sandbox level for commands
+    #[arg(long, value_parser = PossibleValuesParser::new(["read-only", "workspace-write", "full-access"])
+        .map(|name| SandboxLevel::parse(&name).expect("canonical sandbox level")))]
+    sandbox: Option<SandboxLevel>,
+
+    /// Skip approval prompts for actions allowed by the sandbox and rules
+    #[arg(long, conflicts_with = "permission_mode")]
+    dangerously_skip_permissions: bool,
+}
+
+impl PermissionArgs {
+    fn mode_override(self) -> Option<ApprovalMode> {
+        if self.dangerously_skip_permissions {
+            Some(ApprovalMode::Off)
+        } else {
+            self.permission_mode
+        }
+    }
+}
 
 #[derive(Parser)]
 #[command(name = "nib")]
@@ -156,42 +186,137 @@ mod cli_tests {
         assert!(!args.worktree);
     }
 
-    /// T080 phase 6: `nib run` takes the permission mode and sandbox level.
+    const PERMISSION_ENTRY_POINTS: [&[&str]; 4] = [&[], &["chat"], &["tui"], &["run"]];
+
+    fn permission_cli(entry: &[&str], flags: &[&str]) -> Result<Cli, clap::Error> {
+        Cli::try_parse_from(
+            ["nib"]
+                .into_iter()
+                .chain(entry.iter().copied())
+                .chain(flags.iter().copied())
+                .chain((*entry == ["run"]).then_some("goal")),
+        )
+    }
+
+    fn parsed_permissions(entry: &[&str], flags: &[&str]) -> PermissionArgs {
+        let cli = permission_cli(entry, flags).expect("valid permission arguments");
+        match cli.command {
+            None => cli.interactive.permissions,
+            Some(Commands::Chat(args)) => args.permissions,
+            Some(Commands::Tui(args)) => args.permissions,
+            Some(Commands::Run(args)) => args.permissions,
+            _ => panic!("unexpected command"),
+        }
+    }
+
     #[test]
-    fn run_accepts_permission_mode_and_sandbox() {
-        let run = Cli::try_parse_from([
-            "nib",
-            "run",
-            "--permission-mode",
-            "accept-edits",
-            "--sandbox",
-            "read-only",
-            "goal",
-        ])
-        .expect("run flags");
-        let Some(Commands::Run(args)) = run.command else {
-            panic!("expected run command");
-        };
-        assert_eq!(
-            args.permission_mode,
-            Some(nib::tools::models::ApprovalMode::Smart)
-        );
-        assert_eq!(args.sandbox, Some(nib::sandbox::SandboxLevel::ReadOnly));
-        assert_eq!(args.mode, "execute");
+    fn permission_flags_share_canonical_values_and_defaults() {
+        for entry in PERMISSION_ENTRY_POINTS {
+            assert_eq!(parsed_permissions(entry, &[]), PermissionArgs::default());
+            for (name, mode) in [
+                ("plan", ApprovalMode::Plan),
+                ("ask", ApprovalMode::Manual),
+                ("accept-edits", ApprovalMode::Smart),
+                ("auto", ApprovalMode::Off),
+                ("policy", ApprovalMode::Policy),
+            ] {
+                let args = parsed_permissions(entry, &["--permission-mode", name]);
+                assert_eq!(args.permission_mode, Some(mode), "{entry:?} {name}");
+            }
+            for (name, level) in [
+                ("read-only", SandboxLevel::ReadOnly),
+                ("workspace-write", SandboxLevel::WorkspaceWrite),
+                ("full-access", SandboxLevel::FullAccess),
+            ] {
+                let args = parsed_permissions(entry, &["--sandbox", name]);
+                assert_eq!(args.sandbox, Some(level), "{entry:?} {name}");
+            }
+            let skip = parsed_permissions(entry, &["--dangerously-skip-permissions"]);
+            assert!(skip.dangerously_skip_permissions);
+            assert_eq!(skip.mode_override(), Some(ApprovalMode::Off));
+        }
+    }
 
-        let default = Cli::try_parse_from(["nib", "run", "goal"]).expect("run default");
-        let Some(Commands::Run(args)) = default.command else {
-            panic!("expected run command");
-        };
-        assert_eq!(args.permission_mode, None);
-        assert_eq!(args.sandbox, None);
+    #[test]
+    fn permission_flags_reject_invalid_values_aliases_and_conflicts() {
+        for entry in PERMISSION_ENTRY_POINTS {
+            for (flag, values) in [
+                (
+                    "--permission-mode",
+                    &["manual", "smart", "off", "default", "accept_edits", "yolo"][..],
+                ),
+                (
+                    "--sandbox",
+                    &[
+                        "off",
+                        "read_only",
+                        "workspace_write",
+                        "full_access",
+                        "danger-full-access",
+                    ][..],
+                ),
+            ] {
+                for value in values {
+                    assert!(
+                        matches!(
+                            permission_cli(entry, &[flag, value]),
+                            Err(error) if error.kind() == ErrorKind::InvalidValue
+                        ),
+                        "{entry:?} {flag} {value}"
+                    );
+                }
+            }
+            assert!(
+                matches!(
+                    permission_cli(entry, &["--dangerously-skip-permissions", "--permission-mode", "auto"]),
+                    Err(error) if error.kind() == ErrorKind::ArgumentConflict
+                ),
+                "{entry:?}"
+            );
+            assert!(
+                matches!(
+                    permission_cli(entry, &["-d"]),
+                    Err(error) if error.kind() == ErrorKind::UnknownArgument
+                ),
+                "{entry:?}"
+            );
+        }
+    }
 
-        for invalid in [
-            ["nib", "run", "--permission-mode", "manual", "goal"],
-            ["nib", "run", "--permission-mode", "yolo", "goal"],
-            ["nib", "run", "--sandbox", "off", "goal"],
-        ] {
-            assert!(Cli::try_parse_from(invalid).is_err(), "{invalid:?}");
+    #[test]
+    fn permission_flags_list_canonical_values_in_help() {
+        for entry in PERMISSION_ENTRY_POINTS {
+            let Err(help) = permission_cli(entry, &["--help"]) else {
+                panic!("expected help for {entry:?}");
+            };
+            assert_eq!(help.kind(), ErrorKind::DisplayHelp);
+            let help = help.to_string();
+            for expected in [
+                "--permission-mode",
+                "plan, ask, accept-edits, auto, policy",
+                "--sandbox",
+                "read-only, workspace-write, full-access",
+                "--dangerously-skip-permissions",
+            ] {
+                assert!(help.contains(expected), "{entry:?}: {help}");
+            }
+            if entry == ["run"] {
+                assert!(help.contains("--mode <execute|plan>"), "{help}");
+            }
+        }
+    }
+
+    #[test]
+    fn run_keeps_agent_mode_and_yes_flags() {
+        for flag in ["-y", "--yes"] {
+            let cli =
+                permission_cli(&["run"], &["--mode", "plan", flag]).expect("legacy run options");
+            let Some(Commands::Run(args)) = cli.command else {
+                panic!("expected run command");
+            };
+            assert_eq!(args.mode, "plan");
+            assert!(args.yes);
+            assert_eq!(args.permissions, PermissionArgs::default());
         }
     }
 
@@ -323,6 +448,9 @@ enum Commands {
 
 #[derive(clap::Args)]
 pub struct TuiArgs {
+    #[command(flatten)]
+    permissions: PermissionArgs,
+
     /// Optional goal to run immediately in the background
     #[arg(long)]
     pub run: Option<String>,
@@ -470,6 +598,7 @@ fn main() {
         Some(Commands::Tui(args)) => {
             eprintln!("nib tui is a compatibility alias; prefer nib --tui");
             let interactive = chat::ChatArgs {
+                permissions: args.permissions,
                 run: args.run.clone(),
                 session: args.session.clone(),
                 auth: args.auth,

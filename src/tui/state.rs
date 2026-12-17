@@ -78,6 +78,7 @@ pub(crate) struct StartupWelcome {
     pub(crate) consent_directory: Option<String>,
     pub(crate) consent_selected: usize,
     pub(crate) keymap: crate::config::keymap::TuiConfig,
+    pub skip_permissions: bool,
 }
 
 impl StartupWelcome {
@@ -88,9 +89,28 @@ impl StartupWelcome {
             update,
             consent_directory: None,
             consent_selected: 1,
+            skip_permissions: false,
             keymap: crate::config::load_nib_config_or_default(project_root)
                 .unwrap_or_default()
                 .tui,
+        }
+    }
+
+    pub(crate) fn apply_permission_warning(
+        &self,
+        chrome: &mut TuiChrome,
+        run_started_mode: &mut Option<String>,
+        worker_active: bool,
+    ) {
+        chrome.skip_permissions |= self.skip_permissions;
+        if worker_active {
+            let started = run_started_mode.get_or_insert_with(|| chrome.approval.clone());
+            chrome.skip_permissions |= started == "auto";
+            if started != &chrome.approval {
+                chrome.approval.push_str(" (next request)");
+            }
+        } else {
+            *run_started_mode = None;
         }
     }
 
@@ -102,6 +122,7 @@ impl StartupWelcome {
             update: None,
             consent_directory: None,
             consent_selected: 1,
+            skip_permissions: false,
             keymap: crate::config::keymap::TuiConfig::default(),
         }
     }

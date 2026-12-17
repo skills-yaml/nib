@@ -314,7 +314,7 @@ allow_write = []
 network = "disabled"
 
 [approvals]               # user configuration or project settings only
-mode = "manual"           # manual | smart | policy | off
+mode = "ask"              # ask | accept-edits | auto | plan | policy
 
 [workspace]               # user configuration or project settings only
 allowed = false           # set true after the startup directory grant
@@ -611,8 +611,9 @@ The main sections are:
 - `agent`: turn bound and tool-use enforcement.
 - `terminal`: backend and default command timeout.
 - `execution`: sandbox level, provider, profile, plan gate, and writable boundaries.
-- `approvals`: the permission mode, `ask`, `accept-edits`, `plan`, `auto` or `policy`
-  (the older names `manual`, `smart` and `off` still work; `nib doctor` names the new one).
+- `approvals`: the permission mode, `ask`, `accept-edits`, `auto`, `plan`, or `policy`.
+  In existing configuration files, `manual` and `smart` still behave like `ask`,
+  and `off` behaves like `auto`. `nib doctor` reports the canonical name.
 - `compression` and `memory`: long-session context and durable facts.
 - `daemons`: scheduler and curator policy.
 - `skills`, `mcp`, `profiles`, and `workload`: ecosystem and persistence settings.
@@ -652,18 +653,27 @@ and reports its path; inspect it and remove only that exact directory before ret
 nib run "Refactor the parser and run the canonical checks"
 ```
 
-Useful options include `--session <id>` to resume, `--provider <name>`, `--mode plan`,
+Useful options include `--session <id>` to resume, `--provider <name>`,
 `--model <name>`, and `--max-steps <count>`. Omitting `--max-steps` uses
-`agent.max_turns`. Normal execution creates and persists a structured plan, prints it, and continues.
-Default manual mode prompts only when the request is unclear or a call is not
-auto-classified as safe. `--yes` bypasses interactive tool approval; use it
-only in an already trusted environment. Explicit deny policies still take precedence.
-`--permission-mode plan|ask|accept-edits|auto` sets the permission mode for the run
-(`--mode` remains the agent mode, `execute` or `plan`), and `--sandbox
-read-only|workspace-write|full-access` sets the [sandbox level](#sandbox-levels).
-The first lines show both. `nib run` asks for approval on a terminal or piped
-input; with no input (stdin closed or `/dev/null`, as under cron or CI), an action
-that would need a prompt is denied at once with the reason, instead of waiting.
+`agent.max_turns`. `--mode <execute|plan>` selects the agent execution mode.
+Normal execution creates and persists a structured plan, prints it, and continues.
+
+`--permission-mode <plan|ask|accept-edits|auto|policy>` sets the permission mode,
+and `--sandbox <read-only|workspace-write|full-access>` sets the
+[sandbox level](#sandbox-levels). The defaults are `ask` and `workspace-write`.
+The first lines show both settings. In `ask` mode, nib prompts for clarification
+and for tool calls that require approval.
+
+`--dangerously-skip-permissions` conflicts with `--permission-mode`. It skips
+eligible tool approval prompts and displays a visible warning in plain mode, the
+TUI, and one-shot startup output. Explicit `deny` rules still block matching
+actions, and project-pinned `nib-sandbox:` and `nib-boundary:` directives still
+refuse incompatible requests. `nib run --yes` also skips eligible tool approval
+prompts.
+
+`nib run` asks for approval on a terminal or piped input. With stdin closed or
+connected to `/dev/null` (as under cron or CI), nib immediately denies any action
+that requires a prompt and prints the reason.
 
 Interactive execute requests use a bounded tool-free answer before planning by
 default, independently of `execution.plan_mode`. A clear information question can receive
@@ -758,13 +768,16 @@ nib --auth
 nib --run "Inspect the failing tests"
 nib --plain                      # force line-oriented presentation
 nib --tui                        # force the full-screen presentation
+nib chat --permission-mode accept-edits --sandbox workspace-write
 ```
 
 `nib` is the canonical interactive launcher. It selects the full-screen TUI when input
 and output are terminals with supported capabilities and otherwise uses plain mode.
 `--plain` and `--tui` are mutually exclusive explicit overrides. `nib chat` accepts
 the same options and launches the same product; `nib tui` remains a compatibility
-alias for `nib --tui`. Use `nib run "<goal>"` for unchanged one-shot automation.
+alias for `nib --tui`. All three accept `--permission-mode`, `--sandbox`, and
+`--dangerously-skip-permissions`, with `ask` and `workspace-write` as the defaults.
+`nib run "<goal>"` accepts the same [startup flags](#one-shot-task).
 
 Both presentation modes expose these commands:
 
@@ -776,8 +789,8 @@ a model connection. While a run is active, plain-language help follows the norma
 next-turn queue rule; `/help` remains available for immediate command discovery.
 
 - `/status` shows session, resolved provider/model/transport, approximate persisted
-  context usage and limit, configured approval preset, effective execution/sandbox
-  posture, plan, and queued follow-up count. When a run stops, the transcript
+  context usage and limit, permission mode, effective sandbox and execution posture,
+  plan, and queued follow-up count. When a run stops, the transcript
   shows a heading, a reason, and a next action (usually inspect `/status`) instead
   of an internal token such as `local_error`.
   If a worktree session's Git worktree cannot be prepared, nib records a bounded
@@ -811,10 +824,9 @@ next-turn queue rule; `/help` remains available for immediate command discovery.
   file edits automatically while commands still ask; `plan` allows only read-only
   exploration and refuses changes; `auto` runs everything the sandbox and rules allow
   without prompts and is never reached by Shift+Tab. The footer shows the active mode,
-  which applies from the next request (during a run it shows `(next request)`);
-  `/mode default` returns to the configured mode. The legacy `smart` preset still
-  behaves like `ask`; choose `accept-edits` for automatic file edits. Plan mode still
-  lets nib ask you questions.
+  which applies from the next request (during a run it shows `(next request)`).
+  `/mode default` restores the configured permission mode. Plan mode still lets nib
+  ask you questions.
   In `policy` mode, actions no rule allows now ask in chat and the TUI instead of being
   silently denied; headless runs still deny them. Read-only command sequences such as
   `git status; git log` run without approval.
@@ -829,17 +841,21 @@ next-turn queue rule; `/help` remains available for immediate command discovery.
   you approve: the files and diff stat of a commit, or the remote, branch and commits
   of a push. Commits never include `.nib` (nib's state) and refuse untracked nested
   repositories. nib commits or pushes only when you ask it to.
-- `/permissions [manual|smart|policy|off]` inspects or sets the configured approval
-  preset (kept in your settings for the project, not in its `.nib`), then recomputes the effective provider/profile/network and platform sandbox
-  posture. The configured preset cannot weaken per-action AGENTS.md, skill, tool-policy,
-  plan, managed-worktree, sandbox, or platform limits. Broader/off and fail-closed
-  states are labeled in text rather than by color alone. `/permissions` also lists
-  the permission rules that apply and whether the project is trusted (see
-  [Permission rules](#permission-rules)).
-- `/permissions allow|ask|deny <rule>` adds a rule for this project,
-  `/permissions remove <rule>` removes one, and `/permissions trust` or `untrust`
-  sets whether allow lines shipped in the project apply. Changes apply from the next
-  request.
+- `/permissions [ask|accept-edits|auto|plan|policy|trust|untrust|allow <rule>|ask <rule>|deny <rule>|remove <rule>]`
+  shows the configured permission mode, effective posture, applicable rules, and
+  project trust when used without arguments. Give a mode to save it in your
+  settings for the project. Project instructions, skill and tool policies, plan
+  and worktree restrictions, and sandbox and platform limits still apply.
+  `/permissions` accepts `manual` for `ask`, `smart`
+  for `accept-edits`, and `off` for `auto`.
+  `/permissions ask` sets the mode, while `/permissions ask <rule>` adds a rule
+  that requires approval for matching actions. `allow <rule>` and `deny <rule>`
+  add rules, `remove <rule>` removes one, and `trust` and `untrust` control whether
+  allow rules shipped with the project apply. Changes take effect on the next
+  request. See [Permission rules](#permission-rules).
+- `/sandbox [read-only|workspace-write|full-access|default]` shows the effective
+  sandbox or sets the level for the session. `/sandbox default` restores the
+  configured sandbox level. See [Sandbox levels](#sandbox-levels).
 - `/review` and `/diff` show the git workspace diff (`Show changes (diff)`).
 - `/rewind` lists this session's file checkpoints, and `/rewind <n>` restores files
   to their state before checkpoint `n`. See [Checkpoints and rewind](#checkpoints-and-rewind).
@@ -1393,7 +1409,9 @@ allows it. Set `NIB_HOME` to keep nib's user files somewhere other than `~/.nib`
 
 ### Sandbox levels
 
-`execution.sandbox` (or `nib run --sandbox`) sets how much commands may touch:
+Set `execution.sandbox` in your configuration, pass
+`--sandbox <read-only|workspace-write|full-access>` to `nib`, `nib chat`, `nib tui`,
+or `nib run`, or use `/sandbox` in an interactive session.
 
 - `workspace-write` (default): commands run in the Linux `bwrap` sandbox and can
   write the workspace; Git metadata stays read-only, and `.nib`, nib's user home
@@ -1406,21 +1424,23 @@ allows it. Set `NIB_HOME` to keep nib's user files somewhere other than `~/.nib`
 - `full-access`: commands run directly on your machine with network. Choose it
   only when you trust the task; the footer shows `FULL ACCESS (no sandbox)`.
   Set it in `~/.nib/config.toml` or your settings for the project (a project's
-  own `.nib/config.toml` cannot set the sandbox level). From a configuration file
-  it applies only in a project you trusted with
-  `/permissions trust`; `nib run --sandbox full-access` applies it for one run.
-  Project instructions that restrict execution, `execution.provider = "bwrap"`
-  and a disabled network keep the sandbox (`nib run` refuses the flag then).
+  own `.nib/config.toml` cannot set the sandbox level). Trust checks still apply.
+  Configured `full-access` and allow rules shipped with the project take effect
+  only after you trust the project with `/permissions trust`. If project-pinned
+  `nib-sandbox:` or `nib-boundary:` directives, `execution.provider = "bwrap"`,
+  or a disabled network require the sandbox, both `--sandbox full-access` and
+  `/sandbox full-access` refuse the request.
 
-`/status`, `/permissions` and `nib doctor` show the level and whether this
-machine can enforce it; the footer shows it next to the mode when you chose
+`/status`, `/permissions`, and `nib doctor` show the level and whether this
+machine can enforce it. The footer shows it next to the mode when you choose
 `read-only` or `full-access`.
 
 When the sandbox blocks a command (a read-only file system, or no network),
 nib asks whether to retry it outside the sandbox, showing the output line that
 matched. The retry runs the command, and any project scripts it starts, again on
-your machine, so say yes only if you would run it yourself. The question comes in
-every mode, including `auto` and with `--yes`, and it is never remembered. It is
+your machine, so say yes only if you would run it yourself. Any permitted retry
+requires explicit approval, including in `auto` and with `--yes` or
+`--dangerously-skip-permissions`. That approval is never remembered. The retry is
 not offered in `plan` mode, at the `read-only` level, when `execution.provider =
 "bwrap"`, project instructions require the sandbox or the network is disabled, or
 when nobody can answer (`nib run` without input, MCP, subagents); then the
