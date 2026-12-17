@@ -90,16 +90,25 @@ fn common_tasks(root: &Path) -> String {
 }
 
 fn common_commands() -> String {
-    ["plan", "status", "review", "model", "session", "help"]
-        .into_iter()
-        .filter_map(|name| {
-            let command = INTERACTIVE_COMMANDS.iter().find(|spec| {
-                spec.name == name && spec.availability == InteractiveAvailability::Available
-            })?;
-            Some(format!("- {}: {}", command.usage, command.summary))
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    [
+        "mode",
+        "permissions",
+        "sandbox",
+        "status",
+        "review",
+        "model",
+        "session",
+        "help",
+    ]
+    .into_iter()
+    .filter_map(|name| {
+        let command = INTERACTIVE_COMMANDS.iter().find(|spec| {
+            spec.name == name && spec.availability == InteractiveAvailability::Available
+        })?;
+        Some(format!("- {}: {}", command.usage, command.summary))
+    })
+    .collect::<Vec<_>>()
+    .join("\n")
 }
 
 #[cfg(test)]

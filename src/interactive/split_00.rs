@@ -161,16 +161,29 @@ pub const INTERACTIVE_COMMANDS: &[InteractiveCommandSpec] = &[
     spec(
         "permissions",
         &[],
-        "/permissions [manual|smart|policy|off|trust|untrust|allow <rule>|ask <rule>|deny <rule>|remove <rule>]",
-        "Inspect permission rules, edit this project's rules or trust, or set the approval mode",
+        "/permissions [ask|accept-edits|auto|plan|policy|trust|untrust|allow <rule>|ask <rule>|deny <rule>|remove <rule>]",
+        "Inspect permissions, edit project rules or trust, or set the project's default mode",
         InteractiveArgumentSchema::PermissionRules,
         InteractiveMutability::Configuration,
         InteractiveWorkerPolicy::RequiresIdle,
         InteractiveCompletionSpec {
             candidates: &[
-                "manual", "smart", "policy", "off", "trust", "untrust", "allow", "ask", "deny",
-                "remove",
+                "ask", "accept-edits", "auto", "plan", "policy", "trust", "untrust", "allow",
+                "deny", "remove",
             ],
+            argument_after: &["allow", "deny", "remove"],
+        },
+    ),
+    spec(
+        "sandbox",
+        &[],
+        "/sandbox [read-only|workspace-write|full-access|default]",
+        "Show or set this session's sandbox level",
+        InteractiveArgumentSchema::Permissions,
+        InteractiveMutability::Session,
+        InteractiveWorkerPolicy::RequiresIdle,
+        InteractiveCompletionSpec {
+            candidates: &["read-only", "workspace-write", "full-access", "default"],
             argument_after: &[],
         },
     ),
@@ -789,6 +802,7 @@ pub enum InteractiveCommand {
     Providers,
     Permissions { selection: Option<String> },
     Mode { selection: Option<String> },
+    Sandbox { selection: Option<String> },
     Review,
     Diff,
     Rewind { checkpoint: Option<u64> },
@@ -823,6 +837,7 @@ impl InteractiveCommand {
             Self::Providers => "providers",
             Self::Permissions { .. } => "permissions",
             Self::Mode { .. } => "mode",
+            Self::Sandbox { .. } => "sandbox",
             Self::Review => "review",
             Self::Diff => "diff",
             Self::Rewind { .. } => "rewind",
@@ -856,6 +871,7 @@ pub fn command_effect_class(command: &InteractiveCommand) -> CommandEffectClass 
         InteractiveCommand::Help
         | InteractiveCommand::Status
         | InteractiveCommand::Context { .. }
+        | InteractiveCommand::Sandbox { selection: None }
         | InteractiveCommand::Ps => CommandEffectClass::ReadOnlyInspection,
         InteractiveCommand::Stop { task_id: Some(_) } => CommandEffectClass::LiveControl,
         // The session mode is a locked session-record update that applies to
