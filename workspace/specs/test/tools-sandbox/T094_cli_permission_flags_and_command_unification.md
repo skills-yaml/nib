@@ -1,8 +1,8 @@
 # T094: CLI Permission Flags, Interactive Command Unification, and Usage Updates
 
-State: development
+State: test
 Primary Feature: tools-sandbox
-Status Rationale: Implementation active on feature/t094-cli-permissions under applied minor reservation 0.8.0 (nib-cli-permissions); awaiting subtask completion, full native verification, independent review, and shared development integration.
+Status Rationale: Confirmed shared development merge 6ecc8bb459d6f1cc0997a82a9b2f178b790a24c6 via PR #83 on 2026-12-17 after independent Claude Opus reviews, full host task verify and task smoke:interactive, and hosted Linux/macOS CI; applied minor 0.8.0 (nib-cli-permissions); main delivery and publication remain separate.
 
 ## Problem and Outcome
 
@@ -121,3 +121,11 @@ Rationale: Implementation active under T094; durable CLI/permission decisions an
 
 - **2026-12-15:** Created `T094` in `backlog` from user-approved scope decisions (CLI flag parity, default `ask` retention, `/permissions` + `/mode` + `/sandbox` unification, and usage documentation updates). No implementation or version bump performed.
 - **2026-12-17:** Promoted `T094` from `backlog` to `development` on `feature/t094-cli-permissions`; reconciled published `0.7.3` (`development-latest` at `643a9b6532fffa7bfc15a0d655cbd8efa1885ce9`) and applied fresh minor reservation `0.8.0` (`nib-cli-permissions`) to `Cargo.toml`, `Cargo.lock`, and `skills.yaml`.
+- **2026-12-17:** Completed all subtasks (`ST-1`..`ST-4`) through Codex Sol (`xhigh`) Planners/Developers and independent Claude Opus Reviewers (`VERDICT: APPROVE`), passed host `task verify` and `task smoke:interactive`, passed Stage 5 final Claude Opus integration review (`VERDICT: APPROVE`), passed hosted `CI/Validate` and `CI/macOS Tests`, and merged PR #83 into `development` at `6ecc8bb459d6f1cc0997a82a9b2f178b790a24c6`.
+
+## Integration Evidence
+
+Revision: 6ecc8bb459d6f1cc0997a82a9b2f178b790a24c6
+Outcome: passed
+
+PR [#83](https://github.com/skills-yaml/nib/pull/83) merged into shared `development` at `6ecc8bb459d6f1cc0997a82a9b2f178b790a24c6` (pinned to verified head `98db1f2`) on 2026-12-17 after independent Claude Opus reviews, full host `task verify` and `task smoke:interactive`, and hosted `CI/Validate` + `CI/macOS Tests`. Moves `T094` to `test` under applied minor reservation `0.8.0` (`nib-cli-permissions`); main delivery and publication remain separate.

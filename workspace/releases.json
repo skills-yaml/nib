@@ -278,9 +278,9 @@
       "owner": "t094-orchestrator",
       "version_source": "Cargo.toml",
       "specs": [
-        "workspace/specs/development/tools-sandbox/T094_cli_permission_flags_and_command_unification.md"
+        "workspace/specs/test/tools-sandbox/T094_cli_permission_flags_and_command_unification.md"
       ],
-      "evidence": "User authorized T094 implementation on 2026-12-17. Public development-latest/nib-release.json binds published 0.7.3 to 643a9b6532fffa7bfc15a0d655cbd8efa1885ce9, so published 0.7.3 cannot be reused. Fresh minor 0.8.0 is reserved here for T094 and applied once to Cargo.toml, Cargo.lock, and skills.yaml at development start. Application is not integration, main delivery, or publication."
+      "evidence": "User authorized T094 implementation on 2026-12-17. Public development-latest/nib-release.json binds published 0.7.3 to 643a9b6532fffa7bfc15a0d655cbd8efa1885ce9, so published 0.7.3 cannot be reused. Fresh minor 0.8.0 is reserved here for T094 and applied once to Cargo.toml, Cargo.lock, and skills.yaml at development start. Confirmed shared development merge 6ecc8bb459d6f1cc0997a82a9b2f178b790a24c6 via PR #83 on 2026-12-17 (pinned to verified head 98db1f2) after independent Claude Opus reviews, full host task verify/smoke:interactive, and hosted Linux/macOS CI; T094 moves to test without a second bump. Main delivery and publication remain separate."
     }
   ]
 }
