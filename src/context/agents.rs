@@ -134,7 +134,9 @@ impl InstructionResolver {
         let mut selected = BTreeMap::<PathBuf, String>::new();
         if let Some(home) = self.home.clone() {
             let global = home.join("AGENTS.md");
-            if !global.starts_with(&self.repository_root) {
+            // The home folder may be a link into the repository.
+            let resolved = home.canonicalize().unwrap_or(home);
+            if !resolved.starts_with(&self.repository_root) {
                 self.select_existing(&global, "global".to_string(), &mut selected)?;
             }
         }
@@ -684,6 +686,42 @@ mod tests {
             .resolve_for_scopes([project.path()])
             .expect("resolution");
         assert!(resolved.render().contains("user folder rule"));
+    }
+
+    /// A project in the home folder reads its `AGENTS.md` once, as the
+    /// repository's, however the home folder is spelled.
+    fn assert_home_project_rule_applies_once(project: &Path, home: &Path) {
+        fs::write(project.join("AGENTS.md"), "home project rule").expect("rule");
+        let mut resolver = InstructionResolver::new(project).expect("resolver");
+        resolver.home = Some(home.to_path_buf());
+
+        let resolved = resolver
+            .resolve_for_scopes([project])
+            .expect("resolution")
+            .render();
+
+        assert_eq!(
+            resolved.matches("home project rule").count(),
+            1,
+            "{resolved}"
+        );
+    }
+
+    #[test]
+    fn a_project_in_the_home_folder_reads_its_instructions_once() {
+        let home = tempdir().expect("home");
+        assert_home_project_rule_applies_once(home.path(), home.path());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_in_a_linked_home_folder_reads_its_instructions_once() {
+        let folder = tempdir().expect("folder");
+        let home = folder.path().join("home");
+        fs::create_dir(&home).expect("home");
+        let link = folder.path().join("link");
+        std::os::unix::fs::symlink(&home, &link).expect("link");
+        assert_home_project_rule_applies_once(&home, &link);
     }
 
     #[test]

@@ -42,6 +42,7 @@ editor opens or explains why it cannot.
 
 `src/paths.rs`, `src/skill_cmd.rs`, `src/context/skill_catalog.rs`,
 `src/context/skills.rs`, `src/context/agents.rs`, `src/doctor.rs`, `src/tui/editor.rs`,
+`src/interactive/split_01.rs`,
 their tests, and `workspace/docs/user/guide.md`.
 
 ## Implementation Plan
@@ -63,7 +64,10 @@ their tests, and `workspace/docs/user/guide.md`.
 ## Risks and Compatibility
 
 - On Windows, an existing global `AGENTS.md` and global skills start to apply.
-- Behavior with `HOME` set does not change.
+- Behavior with a non-empty `HOME` does not change. An empty `HOME` now counts as unset:
+  nib uses `USERPROFILE` if it is set, so a project whose state stayed in `.nib` moves to
+  that user folder on the next start. Before, nib had no user home in that case, and
+  global skills were looked up relative to the current folder.
 - Rollback: revert the change; no saved data changes.
 
 ## Version Impact
@@ -74,9 +78,14 @@ their tests, and `workspace/docs/user/guide.md`.
 
 ## Memory Impact
 
-Status: pending
-Rationale: Record the shared home lookup rule in decisions.md and changelog.md before done.
+Status: updated
+Rationale: The shared home lookup rule is recorded in
+[workspace/agents/memory/decisions.md](../../../agents/memory/decisions.md) and
+[workspace/agents/memory/changelog.md](../../../agents/memory/changelog.md).
 
 ## Evidence and Lifecycle Events
 
 - **2026-12-27:** Created in development after Windows CI run 52099482678.
+- **2026-12-27:** Review follow-up: a project in a home folder that is reached through a
+  link read its `AGENTS.md` twice, and the folder label was wrong with an empty `HOME`.
+  The tests for both failed before the fix and pass with it.
