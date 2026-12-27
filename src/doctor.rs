@@ -1166,6 +1166,26 @@ mod tests {
     }
 
     #[test]
+    #[serial_test::serial]
+    fn configured_home_paths_use_the_user_folder_without_home() {
+        let names = ["HOME", "USERPROFILE"];
+        let previous = names.map(std::env::var_os);
+        let user_folder = tempdir().expect("user folder");
+        std::env::remove_var("HOME");
+        std::env::set_var("USERPROFILE", user_folder.path());
+
+        let resolved = resolve_path(Path::new("project"), Path::new("~/skills"));
+
+        for (name, value) in names.into_iter().zip(previous) {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+        assert_eq!(resolved, user_folder.path().join("skills"));
+    }
+
+    #[test]
     fn doctor_names_the_permission_mode_with_the_old_name_notice() {
         assert_eq!(permission_mode_line("ask"), "Permission mode: ask");
         assert_eq!(permission_mode_line("policy"), "Permission mode: policy");

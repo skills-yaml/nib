@@ -1,4 +1,5 @@
 use super::*;
+use serial_test::serial;
 use tempfile::tempdir;
 
 fn manifest(root: &Path, directory: &str, name: &str) -> PathBuf {
@@ -227,4 +228,38 @@ fn linked_repository_skill_keeps_priority_over_its_canonical_target_spelling() {
         "linked-repository-workflow"
     );
     assert!(catalog.prompt(9_000).contains("linked-repository-workflow"));
+}
+
+#[test]
+#[serial]
+fn global_roots_use_the_user_folder_without_home() {
+    let project = tempdir().unwrap();
+    let user_folder = tempdir().unwrap();
+    let config = NibConfig::default();
+    let profiles = crate::profile::ProfileRegistry::load(project.path(), &config.profiles).unwrap();
+    let names = ["NIB_SKILLS_DIR", "HOME", "USERPROFILE"];
+    let previous = names.map(std::env::var_os);
+
+    std::env::remove_var("NIB_SKILLS_DIR");
+    std::env::remove_var("HOME");
+    std::env::set_var("USERPROFILE", user_folder.path());
+    let with_user_folder = skill_roots(project.path(), &config, profiles.default_profile());
+    std::env::remove_var("USERPROFILE");
+    let without_home = skill_roots(project.path(), &config, profiles.default_profile());
+
+    for (name, value) in names.into_iter().zip(previous) {
+        match value {
+            Some(value) => std::env::set_var(name, value),
+            None => std::env::remove_var(name),
+        }
+    }
+    for root in [".config/nib/skills", ".agents/skills", ".grok/skills"] {
+        let root = user_folder.path().join(root);
+        assert!(with_user_folder.contains(&root), "{with_user_folder:?}");
+    }
+    // Without a home there is no global root, not one below the current folder.
+    assert!(
+        !without_home.contains(&PathBuf::from(".config/nib/skills")),
+        "{without_home:?}"
+    );
 }
