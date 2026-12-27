@@ -871,7 +871,8 @@ next-turn queue rule; `/help` remains available for immediate command discovery.
 - `/new` and `/clear` start a fresh session; `/resume` and `/session` open
   preview-and-confirm resume. Fresh sessions use the configured permission mode and
   sandbox level, not the flags nib was started with. Plain mode shows the active
-  permissions after every session change.
+  permissions after every session change. If it cannot read them, it says so and
+  asks you to run `/status` before continuing.
 - `/fork` copies the current transcript into a new session; `/rename <name>` sets a
   display name. The first user message also names an unnamed session; `/rename`
   is not overwritten.
@@ -1428,17 +1429,25 @@ or `nib run`, or use `/sandbox` in an interactive session.
   Set it in `~/.nib/config.toml` or your settings for the project (a project's
   own `.nib/config.toml` cannot set the sandbox level). Trust checks still apply.
   Interactive `--sandbox full-access` and `/sandbox full-access` also require a
-  trusted project; `nib run --sandbox full-access` is an explicit choice for that
-  one run and does not.
+  trusted project. If the profile root is a different folder from the one nib was
+  started in, both must be trusted: run `/permissions trust` from nib started in
+  each. `nib run --sandbox full-access` is an explicit choice for that one run and
+  does not require trust.
   Configured `full-access` and allow rules shipped with the project take effect
   only after you trust the project with `/permissions trust`. If project-pinned
   `nib-sandbox:` or `nib-boundary:` directives, `execution.provider = "bwrap"`,
   or a disabled network require the sandbox, both `--sandbox full-access` and
-  `/sandbox full-access` refuse the request.
+  `/sandbox full-access` refuse the request. A directive in either folder is
+  enough to refuse it.
 
 `/status`, `/permissions`, and `nib doctor` show the level and whether this
 machine can enforce it. The footer shows it next to the mode when you choose
-`read-only` or `full-access`.
+`read-only` or `full-access`. When `full-access` is in effect, `/status` and
+`/permissions` also warn that commands run on this machine without a sandbox.
+
+If the profile root is a different folder from the one nib was started in, the
+sandbox level and execution posture in `/status`, `/permissions`, `/sandbox` and
+the footer are those of the profile root, where runs work.
 
 Subagents use the configured sandbox level and permission mode, not the ones chosen
 for the session.

@@ -2,7 +2,7 @@
 
 State: test
 Primary Feature: tools-sandbox
-Status Rationale: Confirmed shared development merge 5b363afc93c8e7b297e72775a8d2640960ec9e20 via PR #88 on 2026-12-27, pinned to independently reviewed head 3af063f with an identical tree; hosted Linux/macOS CI passed; patch 0.8.1 (nib-session-posture) applied once; development publication of 0.8.1 verified at 5b363af; AC-6 stays open for Windows; main delivery remains pending.
+Status Rationale: Confirmed shared development merge 5b363afc93c8e7b297e72775a8d2640960ec9e20 via PR #88 on 2026-12-27, pinned to independently reviewed head 3af063f with an identical tree; hosted Linux/macOS CI passed; patch 0.8.1 (nib-session-posture) applied once; development publication of 0.8.1 verified at 5b363af; AC-6 stays open for Windows only; main delivery remains pending.
 
 ## Problem and Outcome
 
@@ -59,7 +59,7 @@ Recorded 2026-12-27 against `5b363afc93c8e7b297e72775a8d2640960ec9e20`. Line num
 - **AC-3: met on Linux/macOS.** `session_execution_posture` (`src/interactive/split_01.rs:1714`) uses `ProfileRegistry::execution_root` (`src/profile/mod.rs:292`). Test: `status_and_sandbox_use_the_profile_root` (`src/interactive/test_part_1.rs:501`), which covers `/status`, `/permissions`, `/sandbox` and the TUI footer's sandbox value.
 - **AC-4: met on Linux/macOS.** `session_sandbox_command` (`src/interactive/split_02.rs:836`) checks trust, and `sandbox_boundary_pin` (`:802`) checks pins, in both folders. Tests: the AC-3 test, and `sandbox_changes_are_session_local_and_require_idle_trust_and_an_unpinned_boundary` (`src/interactive/test_part_1.rs:426`) for an untrusted or pinned launch folder.
 - **AC-5: met on Linux/macOS.** `format_effective_execution_posture` adds the warning (`src/interactive/split_01.rs:1772`). The test at `src/interactive/test_part_1.rs:426` checks that it appears with `full-access` and not after `/sandbox default`.
-- **AC-6: open.** `workspace/docs/user/guide.md` covers the posture shown after session changes and the configured defaults of fresh sessions (`:871`), and subagents (`:1443`). It does not yet describe a separate profile root or the `full-access` warning line in `/status` and `/permissions`. The gates pass on Linux and macOS as listed below. `Windows Tests` has not passed: in PR run [52114876064](https://github.com/skills-yaml/nib/actions/runs/52114876064) its "Run tests" step failed on existing library test failures on Windows, which are a separate follow-up.
+- **AC-6: open for Windows only.** `workspace/docs/user/guide.md` describes these behaviors: the `/new` and `/clear` entry covers AC-1 and AC-2, and "Sandbox levels" covers AC-3 to AC-5. The text for AC-2 to AC-5 was completed after `5b363af`, in PR [#89](https://github.com/skills-yaml/nib/pull/89). The gates pass on Linux and macOS as listed below. `Windows Tests` has not passed: in PR run [52114876064](https://github.com/skills-yaml/nib/actions/runs/52114876064) at `5b363af` its "Run tests" step failed on existing library test failures on Windows, which are a separate follow-up. The same library tests failed in run [52099482678](https://github.com/skills-yaml/nib/actions/runs/52099482678), which did not include T098. The step stopped there, so the integration tests, including the AC-1 test, did not run in run 52114876064. The AC-1 test passed on Windows in a separate diagnostic run of `3af063f` with an edited workflow ([52104529517](https://github.com/skills-yaml/nib/actions/runs/52104529517)). That run failed overall and is not gate evidence.
 
 The new and extended tests failed before the fix and passed after it, as reported by the developer.
 
@@ -118,10 +118,11 @@ Rationale: The folder used for displayed posture and `/sandbox` checks is record
   reviewer reproduced the silent plain-mode switch and the profile-root status mismatch.
 - **2026-12-27:** Independent Claude Opus review approved `3af063f4e63cf7a033e6a8d08db6df57e93758b5`. PR #88 merged it into `development` as `5b363afc93c8e7b297e72775a8d2640960ec9e20`, together with the commits of PRs #84 and #87. Moved to `test`. The review is recorded here; GitHub shows no review on PR #88.
 - **2026-12-27:** Verified that public development-latest/nib-release.json binds 0.8.1 to 5b363afc93c8e7b297e72775a8d2640960ec9e20 with all four native archives (Release Artifacts run 52114870931, attempt 2). Marked nib-session-posture released.
+- **2026-12-27:** Completed the user guide text for AC-2 to AC-5 in PR #89. It documents behavior already released in 0.8.1, so no version change applies. AC-6 stays open for Windows only.
 
 ## Integration Evidence
 
 Revision: 5b363afc93c8e7b297e72775a8d2640960ec9e20
 Outcome: passed
 
-PR [#88](https://github.com/skills-yaml/nib/pull/88) merged into shared `development` on 2026-12-27T13:21:56Z, pinned to reviewed head `3af063f4e63cf7a033e6a8d08db6df57e93758b5`. The merged tree is identical to that head. Hosted Linux and macOS CI passed on both revisions. No second version bump was applied. AC-6 stays open for Windows, and main delivery and production publication remain separate.
+PR [#88](https://github.com/skills-yaml/nib/pull/88) merged into shared `development` on 2026-12-27T13:21:56Z, pinned to reviewed head `3af063f4e63cf7a033e6a8d08db6df57e93758b5`. The merged tree is identical to that head. Hosted Linux and macOS CI passed on both revisions. No second version bump was applied. AC-6 stays open for Windows only, and main delivery and production publication remain separate.

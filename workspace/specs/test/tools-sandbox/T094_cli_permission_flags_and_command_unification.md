@@ -90,7 +90,7 @@ Limits of this evidence:
 - CLI and in-app help are checked by assertions, not snapshots.
 - The local `task verify` and `task smoke:interactive` results and the model reviews are recorded only in the PR #83 body and this spec. GitHub shows no review on PR #83.
 - No end-to-end test runs `nib run --sandbox full-access` in an untrusted project. A unit test covers the override (`src/agent/loop/inner.rs:1967`).
-- No Windows pass is claimed. `Windows Tests` does not run for `development` pushes. In PR run [52114876064](https://github.com/skills-yaml/nib/actions/runs/52114876064) at `5b363af` it failed on existing library test failures on Windows, which are a separate follow-up.
+- No Windows pass is claimed. `Windows Tests` does not run for `development` pushes. In PR run [52114876064](https://github.com/skills-yaml/nib/actions/runs/52114876064) at `5b363af` it failed on existing library test failures on Windows, which are a separate follow-up. The same library tests failed in run [52099482678](https://github.com/skills-yaml/nib/actions/runs/52099482678), which did not include T098.
 
 ## Affected Areas
 
