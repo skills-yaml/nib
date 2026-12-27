@@ -1033,3 +1033,20 @@ saved or configured `full-access` at `workspace-write`. Deny rules win over
 `/permissions <mode>` saves the project's default mode; `/mode` and `/sandbox`
 change the session. `/permissions smart` means `accept-edits`, but an existing
 `approvals.mode = "smart"` still behaves like `ask`.
+
+## 2026-12-27 - T098: displayed posture follows the profile root
+
+- Type: decision
+- Source: T098
+- Confidence: high
+- Review: independent exact-candidate review before delivery
+- Supersedes: none; clarifies 2026-12-27 - T094
+
+Content:
+
+Displayed permission posture describes the folder the run works in, which is the
+profile root. `/sandbox full-access` and the interactive startup flag need both the
+launch folder and the profile root to be trusted and unpinned. A saved or configured
+`full-access` is held by the pins of the profile root. Plain mode prints the posture
+after every session change. `/new` and `/clear` start from configured defaults, and
+subagents do not inherit the session's mode or sandbox.
