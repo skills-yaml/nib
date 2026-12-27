@@ -1541,6 +1541,13 @@ configuration; these settings do not themselves authorize spend. Meta lacks the
 explicit scenario-timeout variable present at 120 seconds in the other five
 environments. No environment settings were changed by this audit.
 
+> **Correction (2026-12-27):** The statement about Meta is wrong. The Meta
+> environment has `NIB_LIVE_SCENARIO_TIMEOUT_SECS` set to 120, created
+> 2026-09-25T09:08:40Z and not updated since, so it existed before this audit. All
+> six environments have the same value. The likely cause, which is an inference, is
+> paging: the GitHub API returns 10 variables per page by default, Meta has 11, and
+> this one is not on the first page.
+
 Catalog run 39576764413 targets the older main revision; run 36703091993 remains
 waiting on protected environments. Review pending runs before dispatching new
 qualification. Historical Anthropic run 36190856434 no longer has retained
@@ -1548,9 +1555,20 @@ artifacts. Its fixture had one tool batch and two requests, so T090's loss on th
 third request does not explain that historical failure. Canary currently uses
 `claude-opus-5-5`; selected qualification still uses `claude-opus-5`.
 
-Next: choose the reviewed candidate revision, resolve the missing timeout and
-pending-run ownership, establish approved account/spend limits, review catalog
-and offline budget planning, then authorize bounded canary/selected/full runs.
+> **Update (2026-12-27):** Run
+> [36703091993](https://github.com/skills-yaml/nib/actions/runs/36703091993) is no
+> longer waiting. It ended as failed on 2026-10-30 without provider approval, and its
+> provider jobs ran no steps. Catalog runs
+> [45635233588](https://github.com/skills-yaml/nib/actions/runs/45635233588) and
+> [51322614869](https://github.com/skills-yaml/nib/actions/runs/51322614869), both at
+> `643a9b6`, were cancelled on 2026-12-27 with the user's approval. Neither had
+> provider approval, made provider calls or left artifacts. No run of this workflow
+> was waiting after that. This authorizes no new run.
+
+Next (timeout step removed by the 2026-12-27 correction): choose the reviewed
+candidate revision, resolve pending-run ownership, establish approved account/spend
+limits, review catalog and offline budget planning, then authorize bounded
+canary/selected/full runs.
 The workflow has provider/mode inputs, not a separate dry-run mode. No provider
 calls or paid qualification were performed by this audit; live criteria remain open.
 
