@@ -1425,6 +1425,9 @@ or `nib run`, or use `/sandbox` in an interactive session.
   only when you trust the task; the footer shows `FULL ACCESS (no sandbox)`.
   Set it in `~/.nib/config.toml` or your settings for the project (a project's
   own `.nib/config.toml` cannot set the sandbox level). Trust checks still apply.
+  Interactive `--sandbox full-access` and `/sandbox full-access` also require a
+  trusted project; `nib run --sandbox full-access` is an explicit choice for that
+  one run and does not.
   Configured `full-access` and allow rules shipped with the project take effect
   only after you trust the project with `/permissions trust`. If project-pinned
   `nib-sandbox:` or `nib-boundary:` directives, `execution.provider = "bwrap"`,

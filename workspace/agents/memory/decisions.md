@@ -1009,3 +1009,27 @@ selected claude-opus-5; a later canary uses the independently configured default
 The proposed USD 2 combined ceiling is not spending approval. Protected configuration,
 account hard caps and explicit user spending authority remain prerequisites. This
 qualification-only slice changes no shipped adapter and establishes no live pass.
+
+## 2026-12-27 - T094: startup permission flags and session sandbox
+
+- Type: decision
+- Source: T094
+- Confidence: high
+- Review: independent exact-candidate review before delivery
+- Supersedes: only the `nib run`-only scope of `--permission-mode` and `--sandbox` in 2026-10-15 - T080 phase 6
+
+Content:
+
+`nib`, `nib chat`, `nib tui` and `nib run` share `--permission-mode`, `--sandbox`
+and `--dangerously-skip-permissions` (which means `auto` and conflicts with
+`--permission-mode`). Defaults stay `ask` and `workspace-write`. Interactive
+flags are saved on the session; `nib run` flags apply to that run only.
+Sandbox precedence is flag, then `Session.sandbox`, then configuration.
+Interactive and saved `full-access` require project trust; `nib run --sandbox
+full-access` is an explicit per-run choice and does not. Project pins refuse
+every `--sandbox full-access` and `/sandbox full-access` request, and hold a
+saved or configured `full-access` at `workspace-write`. Deny rules win over
+`auto`. Forks drop `auto` and `full-access`.
+`/permissions <mode>` saves the project's default mode; `/mode` and `/sandbox`
+change the session. `/permissions smart` means `accept-edits`, but an existing
+`approvals.mode = "smart"` still behaves like `ask`.
