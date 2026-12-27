@@ -99,7 +99,7 @@ impl InstructionResolver {
         }
         Ok(Self {
             repository_root,
-            home: std::env::var_os("HOME").map(PathBuf::from),
+            home: crate::paths::NibPaths::home_dir(),
             cache: HashMap::new(),
             physical_reads: 0,
         })

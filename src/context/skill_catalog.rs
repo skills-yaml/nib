@@ -56,17 +56,13 @@ pub fn skill_roots(project: &Path, config: &NibConfig, profile: &Profile) -> Vec
         project.join(".skills"),
         project.join("skills"),
     ]);
-    roots.push(
+    let home = crate::paths::NibPaths::home_dir();
+    roots.extend(
         std::env::var_os("NIB_SKILLS_DIR")
             .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                std::env::var_os("HOME")
-                    .map(PathBuf::from)
-                    .unwrap_or_default()
-                    .join(".config/nib/skills")
-            }),
+            .or_else(|| home.as_ref().map(|home| home.join(".config/nib/skills"))),
     );
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+    if let Some(home) = home {
         roots.extend([
             home.join(".agents/skills"),
             home.join(".grok/skills"),

@@ -1081,3 +1081,16 @@ Recorded in `decisions.md` that displayed posture describes the profile root, th
 `/sandbox full-access` checks both the launch folder and the profile root, and that
 plain mode prints the posture after every session change. It clarifies the T094
 decision of the same date. T098 is in `development`.
+
+## 2026-12-27 - T100: one home folder lookup
+
+- Type: decision
+- Source: T100
+- Confidence: high
+- Review: independent exact-candidate review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` that user-level lookups use `HOME`, then `USERPROFILE`,
+and ignore empty values. T100 is in `development`.

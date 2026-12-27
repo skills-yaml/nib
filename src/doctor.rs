@@ -267,7 +267,7 @@ fn run_doctor_inner(project: &Path, fix: bool, confirm_no_legacy_processes: bool
     ] {
         match path {
             Some(path) => println!("  {label}: {} (exists: {})", path.display(), path.exists()),
-            None => println!("  {label}: unavailable (set NIB_HOME or HOME)"),
+            None => println!("  {label}: unavailable (set NIB_HOME, HOME or USERPROFILE)"),
         }
     }
 
@@ -396,13 +396,8 @@ fn run_doctor_inner(project: &Path, fix: bool, confirm_no_legacy_processes: bool
     for configured in &nib_cfg.skills.paths {
         shared_skill_paths.insert(resolve_path(project, configured));
     }
-    if let Some(home) = std::env::var_os("HOME") {
-        shared_skill_paths.insert(
-            PathBuf::from(home)
-                .join(".config")
-                .join("nib")
-                .join("skills"),
-        );
+    if let Some(home) = nib::paths::NibPaths::home_dir() {
+        shared_skill_paths.insert(home.join(".config").join("nib").join("skills"));
     }
     let mut skill_paths = shared_skill_paths.clone();
     for profile in profile_registry.all() {
@@ -597,7 +592,7 @@ fn print_layout(project: &Path) {
     println!("{}", if attention { "WARNING" } else { "OK" });
     match &report.user_home {
         Some(home) => println!("  User home: {} (NIB_HOME overrides)", home.display()),
-        None => println!("  User home: unavailable (set NIB_HOME or HOME)"),
+        None => println!("  User home: unavailable (set NIB_HOME, HOME or USERPROFILE)"),
     }
     match (&report.database, report.sessions) {
         (Some(database), Some(sessions)) => println!(
@@ -958,8 +953,8 @@ fn resolve_path(project: &Path, configured: &Path) -> PathBuf {
         return configured.to_path_buf();
     }
     if let Ok(relative) = configured.strip_prefix("~") {
-        if let Some(home) = std::env::var_os("HOME") {
-            return PathBuf::from(home).join(relative);
+        if let Some(home) = nib::paths::NibPaths::home_dir() {
+            return home.join(relative);
         }
     }
     project.join(configured)

@@ -1050,3 +1050,16 @@ launch folder and the profile root to be trusted and unpinned. A saved or config
 `full-access` is held by the pins of the profile root. Plain mode prints the posture
 after every session change. `/new` and `/clear` start from configured defaults, and
 subagents do not inherit the session's mode or sandbox.
+
+## 2026-12-27 - T100: one home folder lookup
+
+- Type: decision
+- Source: T100
+- Confidence: high
+- Review: independent exact-candidate review before delivery
+- Supersedes: none
+
+Content:
+
+User-level lookups use `NibPaths::home_dir`: `HOME`, then `USERPROFILE`, ignoring
+empty values.

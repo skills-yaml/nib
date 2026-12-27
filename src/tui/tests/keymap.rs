@@ -40,6 +40,18 @@ fn editor_opens_with_a_powershell_7_module_path() {
     }
     assert_eq!(edited.expect("private editor directory"), "edited");
 }
+#[test]
+fn private_editor_directory_failure_shows_a_bounded_reason() {
+    let retained = "cannot create a private editor directory; original draft retained";
+    assert_eq!(private_directory_error(b" \r\n").to_string(), retained);
+    assert_eq!(
+        private_directory_error(b"Set-Acl : The module could\r\nnot be \x1bloaded.\r\n")
+            .to_string(),
+        format!("{retained}: Set-Acl : The module could not be loaded.")
+    );
+    let long = private_directory_error("\u{e9}".repeat(1000).as_bytes()).to_string();
+    assert_eq!(long.chars().count(), retained.chars().count() + 2 + 300);
+}
 #[cfg(unix)]
 #[test]
 fn editor_symlink_replacement_is_rejected() {
