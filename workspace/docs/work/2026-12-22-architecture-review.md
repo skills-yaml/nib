@@ -24,7 +24,7 @@ their own uncommitted changes.
 
 Update the quick start to show `nib run --worktree` for users who want isolation.
 Explain that the worktree starts from the last commit. Point to the
-[user guide](../user/guide.md#L1517) for project requirements, existing sessions
+[user guide](../user/guide.md#where-nib-works) for project requirements, existing sessions
 and landing changes. Keep workspace selection distinct from operating-system
 sandboxing. Check both the default and explicit worktree examples in a temporary
 repository with an uncommitted edit.

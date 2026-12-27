@@ -289,13 +289,13 @@
       "target": "0.8.1",
       "impact": "patch",
       "timing": "development-start",
-      "status": "applied",
+      "status": "released",
       "owner": "t098-author",
       "version_source": "Cargo.toml",
       "specs": [
-        "workspace/specs/development/tools-sandbox/T098_session_change_posture_visibility.md"
+        "workspace/specs/test/tools-sandbox/T098_session_change_posture_visibility.md"
       ],
-      "evidence": "Final review of T094 for main on 2026-12-27 found silent plain-mode session changes. Published 0.8.0 is closed to new implementation members, so fresh patch 0.8.1 is reserved here and applied once to Cargo.toml, Cargo.lock and skills.yaml at development start. Application is not integration, main delivery or publication."
+      "evidence": "Final review of T094 for main on 2026-12-27 found silent plain-mode session changes. Published 0.8.0 is closed to new implementation members, so fresh patch 0.8.1 is reserved here and applied once to Cargo.toml, Cargo.lock and skills.yaml at development start. Application is not integration, main delivery or publication. Confirmed shared development merge 5b363afc93c8e7b297e72775a8d2640960ec9e20 via PR #88 on 2026-12-27, pinned to independently reviewed head 3af063f4e63cf7a033e6a8d08db6df57e93758b5 with identical trees, after hosted Linux/macOS CI. T098 moves to test without a second bump. Publication observed 2026-12-27: public development-latest/nib-release.json binds 0.8.1 to 5b363afc93c8e7b297e72775a8d2640960ec9e20 with all four native archives (Release Artifacts run 52114870931, attempt 2). Close 0.8.1 to new implementation members. Main delivery and production publication remain separate."
     }
   ]
 }
