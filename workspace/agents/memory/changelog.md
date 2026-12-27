@@ -1092,10 +1092,11 @@ decision of the same date. T098 is in `development`.
 
 Content:
 
-Recorded in `decisions.md` that an unfinished state move resumes before profile
-folders are created, when an unused destination folder may be replaced and where it
-is kept, that folders with content are never merged, and how open entries postpone
-the move on Windows. T099 is in `development`.
+Recorded in `decisions.md` that an unfinished state move finishes before anything
+else uses the state or stops nib with the reason, which leases and process records
+count, which destinations give way and where they are kept, that copies with user
+content are never merged, that the "state moved" marker is written first, and how
+open entries postpone the move on Windows. T099 is in `development`.
 
 ## 2026-12-27 - T100: one home folder lookup
 

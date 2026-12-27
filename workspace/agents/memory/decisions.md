@@ -1061,13 +1061,16 @@ subagents do not inherit the session's mode or sandbox.
 
 Content:
 
-An unfinished state move resumes before any profile folder is created or older
-memory is copied. If it has to wait, loading the profiles creates nothing either.
-A destination folder is replaced only when it holds just folders and zero-length
-files and the new state is idle; it is kept in `replaced-<time>` beside
-`state.toml`. Two folders with content are never merged, and `nib doctor` names
-the legacy entry. On Windows a new move waits while its entries are open
-elsewhere, and an unfinished one asks the user to close them.
+An unfinished state move finishes before anything else uses the state, and only
+the roots with an unfinished move resume early. If it cannot finish, loading the
+profiles fails with the reason; nib never runs on partly moved state. In a folder
+nib no longer runs in, leases and process records count only while their process
+lives. A destination gives way only when it holds nothing but folders, zero-length
+files, nib's own maintenance schedule and audit, or an unchanged copy of the older
+project memory; it is kept in `replaced-<time>`. Two copies with user content are
+never merged; `nib doctor` names them and the steps. The "state moved" marker is
+written first. On Windows a new move waits while its entries are open elsewhere,
+and an unfinished one asks the user to close them.
 
 ## 2026-12-27 - T100: one home folder lookup
 

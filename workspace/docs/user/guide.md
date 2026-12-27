@@ -135,15 +135,16 @@ When this version loads a project that still has them, nib moves the state to
 - if your user home is on another file system than the project, the state stays in
   the project and nib says so;
 - the move is recorded in `~/.nib/projects/<project-key>/state.toml` before each
-  step, and an interrupted move finishes on the next start, before nib creates new
-  state. On Windows, close any program that still has the old files open first;
-- versions 0.6.0 to 0.8.1 could leave scheduled jobs, background tasks, managed
-  skills or profile memory in `.nib/profiles/<id>/` after an interrupted move. nib
-  now moves scheduled jobs, background tasks and managed skills when the new folder
-  is still unused, and keeps that folder in `replaced-<time>/` beside `state.toml`.
-  A recovered job that is overdue may run once. If both places hold content, nib
-  changes neither and `nib doctor` names the entry. To choose the old copy, stop
-  nib, move the new entry somewhere safe, then start nib again;
+  step, and an interrupted move finishes on the next start. While another nib still
+  uses the old or new folder, nib does not start in that project and says what to
+  close; a session that crashed counts as running for two minutes. `nib doctor` keeps
+  working. On Windows, also close any program that still has the old files open;
+- versions 0.6.0 to 0.8.1 could leave background tasks, timers, managed skills or
+  profile memory in `.nib/profiles/<id>/` after an interrupted move. nib moves them
+  now if the new copy holds nothing of yours, and keeps that copy in
+  `replaced-<time>/` beside `state.toml`. A recovered timer that is overdue may run
+  once. If you have used the new copy since, nib changes neither; `nib doctor` shows a
+  warning and the exact steps to use the old one;
 - each session file (`.nib/profiles/<id>/sessions/<session-id>.json`) is imported
   with its full content; nib checks every file before it changes anything, and a
   session the database already holds differently stops the migration with a message
@@ -167,8 +168,8 @@ When this version loads a project that still has them, nib moves the state to
   older version writes there anyway is left in place and reported, never merged
   over the moved state.
 
-nib reports what it moved in its log only; the TUI shows no notice. `nib doctor`
-lists what is left of older versions in `.nib`: runtime state that could not move
+nib shows no notice when it moves state; `nib doctor` reports the result and what is
+left. It lists what is left of older versions in `.nib`: runtime state that could not move
 yet, the `legacy-<time>` folders with the originals, the older worktrees, and each
 session file that is in a legacy copy but not in `~/.nib/nib.db` ("Not
 imported": a file nib could not read, or one saved after its import). Remove a
