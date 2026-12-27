@@ -12,10 +12,11 @@ against an old pending main revision. Inspect pending runs and establish ownersh
 never approve stale jobs simply to clear the queue.
 
 1. Read-only readiness: confirm protected reviewers, credential validity/account
-   ownership, hard account caps and all nine explicit paid ceilings. The October 26
-   audit found Meta's scenario timeout missing. Resolve through the repository's
-   approved configuration workflow before Meta qualification; no local infrastructure
-   mutation is included in this preparation.
+   ownership, hard account caps and all nine explicit paid ceilings. No local
+   infrastructure mutation is included in this preparation.
+   **Correction (2026-12-27):** this step used to say that Meta's scenario timeout was
+   missing, as the October 26 audit reported. That was wrong: it has been 120 seconds
+   since 2026-09-25, so nothing needs to be resolved. See the correction in T023.
 2. Fresh authenticated Anthropic catalog with network acknowledgement. Check exact
    membership for both IDs below. Catalog access makes no generation requests.
 3. First paid run: provider `anthropic`, mode `selected`, exact model
