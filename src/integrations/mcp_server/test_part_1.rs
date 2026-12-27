@@ -392,6 +392,20 @@ async fn mcp_subagent_flow_accepts_a_dos_short_project_root() {
         .worktree_path
         .starts_with(crate::paths::NibPaths::project_state(&canonical_root)));
     assert!(!record.worktree_path.starts_with(&short_root));
+    // The worktree receipt keeps the project folder.
+    let receipts =
+        crate::paths::NibPaths::project_state(&canonical_root).join("worktree-ownership");
+    let roots: Vec<PathBuf> = std::fs::read_dir(receipts)
+        .expect("receipts")
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let bytes = std::fs::read(entry.path()).ok()?;
+            serde_json::from_slice::<serde_json::Value>(&bytes).ok()
+        })
+        .filter(|receipt| receipt["logical_id"] == id)
+        .map(|receipt| PathBuf::from(receipt["project_root"].as_str().expect("project root")))
+        .collect();
+    assert_eq!(roots, [canonical_root.clone()]);
 
     let status = handle_request(
         &short_root,
