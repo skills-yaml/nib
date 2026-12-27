@@ -404,16 +404,17 @@ curator_enabled = false
     $env:TERM = "xterm-256color"
     $env:NO_COLOR = "1"
     $tuiCommand = "Set-Location -LiteralPath $quotedFixture; & $quotedBinary --tui; exit `$LASTEXITCODE"
-    # Incremental redraw skips unchanged spaces, splitting complete status sentences.
-    # These fresh segments are unique to consent success and quit confirmation in
-    # this isolated startup, so each write still waits for its actual UI state.
+    # Incremental redraw skips unchanged cells, including spaces, so a status
+    # sentence can arrive split by cursor moves. The live waits for consent success
+    # and quit confirmation are therefore single words unique to those states; the
+    # full consent sentence is checked after exit.
     $activeStage = "tui-startup"
     $tuiResult = Invoke-WindowsPseudoTerminal `
         -Executable $pwshPath `
         -Arguments @("-NoLogo", "-NoProfile", "-NonInteractive", "-Command", $tuiCommand) `
         -InputChunks @(
             [pscustomobject]@{ Text = "y"; WaitForOutput = "Work in this directory" },
-            [pscustomobject]@{ Text = [string][char]17; WaitForOutput = "Allowed work" },
+            [pscustomobject]@{ Text = [string][char]17; WaitForOutput = "Allowed" },
             [pscustomobject]@{ Text = [string][char]17; WaitForOutput = "again" }
         ) `
         -TimeoutMilliseconds 30000
@@ -424,6 +425,13 @@ curator_enabled = false
         -not $tuiResult.Output.Contains("$([char]27)[?1049l") -or
         -not $tuiResult.Output.Contains("$([char]27)[?2004l")) {
         throw "Windows interactive smoke did not restore the capable TUI terminal"
+    }
+    # Unchanged blanks arrive as one-column cursor moves; conhost may also
+    # toggle the cursor inside a write. Undo only those before matching.
+    $tuiText = [regex]::Replace($tuiResult.Output, "$([char]27)\[\?25[hl]", "")
+    $tuiText = [regex]::Replace($tuiText, "$([char]27)\[1?C", " ")
+    if (-not $tuiText.Contains("Allowed work in this directory.")) {
+        throw "Windows interactive smoke did not show the workspace consent confirmation"
     }
     # The consent is the user's: it is in the user's settings for the project,
     # never in the project's own configuration.
