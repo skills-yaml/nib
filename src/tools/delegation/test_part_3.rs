@@ -1661,7 +1661,9 @@ async fn delegation_accepts_a_dos_short_project_root_and_persists_canonical_owne
     .expect("delegate through DOS short root");
     let id = started["subagent_id"].as_str().expect("subagent id");
     let record = get_subagent_record(&short_root, id).expect("delegation record");
-    assert!(record.worktree_path.starts_with(&canonical_root));
+    assert!(record
+        .worktree_path
+        .starts_with(crate::paths::NibPaths::project_state(&canonical_root)));
     assert!(!record.worktree_path.starts_with(&short_root));
 
     match resolve_subagent_cancellation_async(&short_root, id).await {

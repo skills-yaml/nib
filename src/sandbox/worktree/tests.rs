@@ -463,7 +463,7 @@ pub(crate) fn leave_stale_registration_for_path(repository: &Path, path: &Path) 
     let output = Command::new("git")
         .current_dir(repository)
         .args(["worktree", "add", "--detach"])
-        .arg(path)
+        .arg(crate::fs_security::path_for_external_command(path))
         .arg("HEAD")
         .output()
         .expect("create stale worktree fixture");

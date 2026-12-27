@@ -1119,24 +1119,29 @@ fn configure_fixture_stream(stream: &std::net::TcpStream) {
         .set_write_timeout(Some(std::time::Duration::from_secs(5)))
         .unwrap();
 }
+/// Waits for a connection on a nonblocking listener until `deadline`.
+fn accept_before(
+    listener: &std::net::TcpListener,
+    deadline: Instant,
+) -> Option<std::net::TcpStream> {
+    while Instant::now() < deadline {
+        match listener.accept() {
+            Ok((stream, _)) => return Some(stream),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Err(error) => panic!("fixture accept: {error}"),
+        }
+    }
+    None
+}
 fn accept_scripted_form_post(
     listener: &std::net::TcpListener,
     deadline: Instant,
 ) -> Option<(std::net::TcpStream, Value)> {
     use std::io::Write;
     for _ in 0..=8 {
-        let mut stream = loop {
-            if Instant::now() >= deadline {
-                return None;
-            }
-            match listener.accept() {
-                Ok((stream, _)) => break stream,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(std::time::Duration::from_millis(5));
-                }
-                Err(error) => panic!("fixture accept: {error}"),
-            }
-        };
+        let mut stream = accept_before(listener, deadline)?;
         configure_fixture_stream(&stream);
         if let Some(request) = read_fixture_request(&mut stream) {
             return Some((stream, request));
@@ -1174,7 +1179,9 @@ fn scripted_form_fixture_waits_for_delayed_payload_on_a_nonblocking_accepted_soc
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let mut client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-    let (mut stream, _) = listener.accept().unwrap();
+    // The connection can reach a nonblocking listener after `connect` returns.
+    let deadline = Instant::now() + std::time::Duration::from_secs(5);
+    let mut stream = accept_before(&listener, deadline).expect("fixture connection");
     // Force BSD inheritance on every platform before exercising the shared
     // fixture configuration and actual bounded JSON request reader.
     stream.set_nonblocking(true).unwrap();
