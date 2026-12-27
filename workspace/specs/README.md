@@ -33,6 +33,9 @@ new work requires verified main merge. See [SDLC](../instructions/tech/sdlc.md).
 <!-- SPEC-CATALOG:START -->
 | Spec | Primary feature | State | Status rationale |
 | --- | --- | --- | --- |
+| [T101](development/build-quality/T101_portable_windows_and_macos_tests.md) | build-quality | development | Test-only portability work for library tests that fail on Windows and one timing-dependent macOS fixture; no version change. |
+| [T100](development/interactive/T100_windows_home_folder_and_external_editor.md) | interactive | development | Windows home folder lookup and external editor fixes; member of applied patch 0.8.2 (nib-reliability-fixes). |
+| [T099](development/architecture/T099_reliable_state_migration_resume.md) | architecture | development | Interrupted state moves must resume completely; applied patch 0.8.2 (nib-reliability-fixes). |
 | [T098](test/tools-sandbox/T098_session_change_posture_visibility.md) | tools-sandbox | test | Confirmed shared development merge 5b363af via PR #88 on 2026-12-27, pinned to independently reviewed head 3af063f with an identical tree; hosted Linux/macOS CI passed; patch 0.8.1 (nib-session-posture) applied once; development publication of 0.8.1 verified at 5b363af; AC-6 open for Windows only; main delivery remains pending. |
 | [T097](backlog/interactive/T097_complete_command_visibility_at_approval.md) | interactive | backlog | Accepted from the 2026-12-22 architecture review as a static, unreproduced finding; reproduction is the first development step and decides whether a fix follows; no version reserved. |
 | [T096](backlog/documentation/T096_workspace_and_session_storage_documentation.md) | documentation | backlog | Accepted from the 2026-12-22 architecture review; README and architecture text contradict the in-place default (T080) and the session database (T082); no implementation started and no version reserved. |

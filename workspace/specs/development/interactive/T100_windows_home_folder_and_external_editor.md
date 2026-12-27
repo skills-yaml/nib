@@ -1,0 +1,82 @@
+# T100: Windows Home Folder and External Editor
+
+State: development
+Primary Feature: interactive
+
+## Problem and Outcome
+
+Windows does not normally set `HOME`. Some nib features read only that variable, so on
+Windows `nib skill list`, global skill installation and removal fail, and global skills
+and the global `AGENTS.md` are not found.
+
+The external editor also fails when Windows PowerShell cannot set permissions on the
+private draft folder. The draft is kept, but nib does not show why it failed. A likely
+cause is a module path inherited from PowerShell 7.
+
+**Target outcome:** these features work on Windows without setting `HOME`, and the
+editor opens or explains why it cannot.
+
+## Scope
+
+- Use one home lookup: `HOME`, then `USERPROFILE`, ignoring empty values.
+- Apply it to global skills, the global `AGENTS.md` and `nib doctor`.
+- Run the permission step without the inherited PowerShell module path and report its error.
+
+### Non-Goals
+
+- Changing `NIB_HOME`, `NIB_SKILLS_DIR` or sandbox environment handling.
+- Changing skill folder locations or editor selection.
+
+## Acceptance Criteria
+
+| ID | Observable criterion | Planned evidence |
+| --- | --- | --- |
+| AC-1 | Without `HOME`, global skill commands and discovery use the same folder below `USERPROFILE`. | Unit tests on all platforms. |
+| AC-2 | Without `HOME`, the global `AGENTS.md` below `USERPROFILE` is applied. | Unit test. |
+| AC-3 | `HOME` still takes precedence; without either variable, the error is clear. | Unit test. |
+| AC-4 | On Windows the external editor works when nib inherits a PowerShell 7 module path. | Windows CI test. |
+| AC-5 | If the private folder cannot be prepared, the draft is kept and the reason is shown. | Independent review. |
+| AC-6 | The user guide describes the lookup, and the full gates pass, including Windows before main delivery. | `task docs:check`, `task verify` and hosted CI. |
+
+## Affected Areas
+
+`src/paths.rs`, `src/skill_cmd.rs`, `src/context/skill_catalog.rs`,
+`src/context/skills.rs`, `src/context/agents.rs`, `src/doctor.rs`, `src/tui/editor.rs`,
+their tests, and `workspace/docs/user/guide.md`.
+
+## Implementation Plan
+
+1. Join the 0.8.2 reservation without another bump.
+2. Add the lookup tests and record that they fail.
+3. Add the shared lookup and use it.
+4. Fix and test the editor permission step.
+5. Update the guide and records, obtain independent review, run the final gates.
+
+## Validation Gates
+
+- During development: `task test:skills`, `task test:agent-context`, `task test:doctor`,
+  `task test:interactive`, `task check`, `task docs:check`.
+- Frozen candidate: `task verify` and `task smoke:interactive`.
+- Independent review, because instruction loading and draft permissions are affected.
+- Windows Tests before main delivery.
+
+## Risks and Compatibility
+
+- On Windows, an existing global `AGENTS.md` and global skills start to apply.
+- Behavior with `HOME` set does not change.
+- Rollback: revert the change; no saved data changes.
+
+## Version Impact
+
+| Component | Impact | Release | Rationale |
+| --- | --- | --- | --- |
+| nib | patch | nib-reliability-fixes | Compatible Windows corrections; joins 0.8.2 without another bump. |
+
+## Memory Impact
+
+Status: pending
+Rationale: Record the shared home lookup rule in decisions.md and changelog.md before done.
+
+## Evidence and Lifecycle Events
+
+- **2026-12-27:** Created in development after Windows CI run 52099482678.

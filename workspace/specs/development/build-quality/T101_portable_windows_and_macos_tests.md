@@ -1,0 +1,73 @@
+# T101: Portable Windows and macOS Tests
+
+State: development
+Primary Feature: build-quality
+
+## Problem and Outcome
+
+Several library tests assume Unix path separators, an older state location, a particular
+Git line-ending setting or a path form that Git for Windows rejects. They fail on Windows
+although the behavior they check is correct in the parts that ran. One HTTP fixture test
+also accepts a connection without waiting for it and failed once on macOS.
+
+**Target outcome:** these tests check the same behavior reliably on every platform.
+
+## Scope
+
+- Correct expected locations and path forms.
+- Fix the Git line-ending setting in fixtures and test the converting setting separately.
+- Wait, with a limit, for the fixture connection.
+
+### Non-Goals
+
+- Changing product behavior, CI workflows or test selection.
+- Skipping or disabling a test on any platform.
+- Migration tests, which belong to T099.
+
+## Acceptance Criteria
+
+| ID | Observable criterion | Planned evidence |
+| --- | --- | --- |
+| AC-1 | The affected tests pass on Windows without being skipped. | Hosted Windows run. |
+| AC-2 | With `core.autocrlf=true`, stale edits are refused, consecutive edits work and a rewind restores the original bytes. | New test on all platforms. |
+| AC-3 | The fixture waits for its connection for a limited time. | Repeated local runs and hosted macOS CI. |
+| AC-4 | No product code changes, and the full gates pass, including Windows before main delivery. | Diff review, `task verify` and hosted CI. |
+
+## Affected Areas
+
+Tests under `src/config`, `src/integrations/mcp_server`, `src/tools/delegation`,
+`src/tools/executor`, `src/sandbox` and `src/agent/loop`.
+
+## Implementation Plan
+
+1. Correct the path and location expectations.
+2. Fix the Git fixtures and add the line-ending test.
+3. Add the limited wait.
+4. Run focused tests, a hosted Windows run, review and the final gates.
+
+## Validation Gates
+
+- During development: `task test:worktree`, `task test:sandbox-mounts`, focused tests and
+  `task check`.
+- Frozen candidate: `task verify`.
+- Windows Tests before main delivery.
+
+## Risks and Compatibility
+
+- Later assertions in these tests may show further Windows differences.
+- Rollback: revert the change; nothing shipped changes.
+
+## Version Impact
+
+| Component | Impact | Release | Rationale |
+| --- | --- | --- | --- |
+| nib | none | none | Test-only change; the shipped program is unchanged. |
+
+## Memory Impact
+
+Status: none
+Rationale: Test corrections record no new durable decision.
+
+## Evidence and Lifecycle Events
+
+- **2026-12-27:** Created in development after Windows CI run 52099482678 and macOS CI run 52104365100.
