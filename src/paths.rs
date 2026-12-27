@@ -122,11 +122,20 @@ impl NibPaths {
             if let Some(path) = std::env::var_os("NIB_HOME").filter(|value| !value.is_empty()) {
                 return Some(PathBuf::from(path));
             }
-            std::env::var_os("HOME")
-                .or_else(|| std::env::var_os("USERPROFILE"))
-                .filter(|value| !value.is_empty())
-                .map(|home| PathBuf::from(home).join(USER_HOME_DIR_NAME))
+            Self::home_dir().map(|home| home.join(USER_HOME_DIR_NAME))
         }
+    }
+
+    /// The account's home directory: `HOME`, else `USERPROFILE` (Windows
+    /// normally sets only that one). Empty values are ignored. Global skills
+    /// and the global `AGENTS.md` are found below it. Unit tests read the
+    /// process environment here too.
+    pub fn home_dir() -> Option<PathBuf> {
+        ["HOME", "USERPROFILE"]
+            .into_iter()
+            .filter_map(std::env::var_os)
+            .find(|value| !value.is_empty())
+            .map(PathBuf::from)
     }
 
     /// The user home that holds runtime state: [`Self::user_home`]. Unit

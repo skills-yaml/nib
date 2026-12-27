@@ -136,6 +136,26 @@ fn configured_global_skill_root_is_discovered() {
     assert!(discovered.contains(&manifest));
 }
 
+#[test]
+#[serial]
+fn global_skill_root_uses_the_user_folder_without_home() {
+    let project = tempdir().expect("project tempdir");
+    let user_folder = tempdir().expect("user folder");
+    let manifest = write_skill(&user_folder.path().join(".config/nib/skills"));
+    let names = ["NIB_SKILLS_DIR", "HOME", "USERPROFILE"];
+    let previous = names.map(std::env::var_os);
+    std::env::remove_var("NIB_SKILLS_DIR");
+    std::env::remove_var("HOME");
+    std::env::set_var("USERPROFILE", user_folder.path());
+
+    let discovered = find_skills(project.path());
+
+    for (name, value) in names.into_iter().zip(previous) {
+        restore_env(name, value);
+    }
+    assert!(discovered.contains(&manifest), "{discovered:?}");
+}
+
 #[cfg(unix)]
 #[test]
 fn rejects_regular_file_replacement_between_open_and_recheck() {

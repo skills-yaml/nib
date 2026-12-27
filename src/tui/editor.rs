@@ -130,17 +130,41 @@ $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User;
 $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow');
 $acl.AddAccessRule($rule);
 Set-Acl -LiteralPath $env:NIB_EDITOR_PRIVATE_DIR -AclObject $acl;"#;
-    let status = Command::new("powershell.exe")
+    let output = Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .env("NIB_EDITOR_PRIVATE_DIR", path)
+        // A module path inherited from PowerShell 7 can keep Windows PowerShell
+        // from loading Set-Acl. Without one it uses its own default.
+        .env_remove("PSModulePath")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()?;
-    if !status.success() {
-        return Err(io::Error::other(
-            "cannot create a private editor directory; original draft retained",
-        ));
+        .stderr(Stdio::piped())
+        .output()?;
+    if !output.status.success() {
+        return Err(private_directory_error(&output.stderr));
     }
     Ok(())
+}
+
+/// The failure with the start of what PowerShell reported. PowerShell wraps
+/// its messages, so lines are joined before the text is cut.
+#[cfg(any(windows, test))]
+pub(crate) fn private_directory_error(stderr: &[u8]) -> io::Error {
+    const MAX_REASON_CHARS: usize = 300;
+    let mut message =
+        "cannot create a private editor directory; original draft retained".to_string();
+    let reason = String::from_utf8_lossy(stderr)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if !reason.is_empty() {
+        message.push_str(": ");
+        message.extend(
+            reason
+                .chars()
+                .filter(|character| !character.is_control())
+                .take(MAX_REASON_CHARS),
+        );
+    }
+    io::Error::other(message)
 }

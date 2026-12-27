@@ -112,6 +112,8 @@ fn main_checkout() -> (tempfile::TempDir, std::path::PathBuf) {
         &["config", "user.email", "nib-tests@example.invalid"],
     );
     git(&root, &["config", "user.name", "nib tests"]);
+    // Git for Windows converts line endings by default.
+    git(&root, &["config", "core.autocrlf", "false"]);
     git(&root, &["add", "a.txt"]);
     git(&root, &["commit", "--quiet", "-m", "initial"]);
     (repository, root)

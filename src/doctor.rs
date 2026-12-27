@@ -267,7 +267,7 @@ fn run_doctor_inner(project: &Path, fix: bool, confirm_no_legacy_processes: bool
     ] {
         match path {
             Some(path) => println!("  {label}: {} (exists: {})", path.display(), path.exists()),
-            None => println!("  {label}: unavailable (set NIB_HOME or HOME)"),
+            None => println!("  {label}: unavailable (set NIB_HOME, HOME or USERPROFILE)"),
         }
     }
 
@@ -396,13 +396,8 @@ fn run_doctor_inner(project: &Path, fix: bool, confirm_no_legacy_processes: bool
     for configured in &nib_cfg.skills.paths {
         shared_skill_paths.insert(resolve_path(project, configured));
     }
-    if let Some(home) = std::env::var_os("HOME") {
-        shared_skill_paths.insert(
-            PathBuf::from(home)
-                .join(".config")
-                .join("nib")
-                .join("skills"),
-        );
+    if let Some(home) = nib::paths::NibPaths::home_dir() {
+        shared_skill_paths.insert(home.join(".config").join("nib").join("skills"));
     }
     let mut skill_paths = shared_skill_paths.clone();
     for profile in profile_registry.all() {
@@ -597,7 +592,7 @@ fn print_layout(project: &Path) {
     println!("{}", if attention { "WARNING" } else { "OK" });
     match &report.user_home {
         Some(home) => println!("  User home: {} (NIB_HOME overrides)", home.display()),
-        None => println!("  User home: unavailable (set NIB_HOME or HOME)"),
+        None => println!("  User home: unavailable (set NIB_HOME, HOME or USERPROFILE)"),
     }
     match (&report.database, report.sessions) {
         (Some(database), Some(sessions)) => println!(
@@ -958,8 +953,8 @@ fn resolve_path(project: &Path, configured: &Path) -> PathBuf {
         return configured.to_path_buf();
     }
     if let Ok(relative) = configured.strip_prefix("~") {
-        if let Some(home) = std::env::var_os("HOME") {
-            return PathBuf::from(home).join(relative);
+        if let Some(home) = nib::paths::NibPaths::home_dir() {
+            return home.join(relative);
         }
     }
     project.join(configured)
@@ -1163,6 +1158,26 @@ mod tests {
             .status()
             .expect("git init");
         assert!(status.success());
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn configured_home_paths_use_the_user_folder_without_home() {
+        let names = ["HOME", "USERPROFILE"];
+        let previous = names.map(std::env::var_os);
+        let user_folder = tempdir().expect("user folder");
+        std::env::remove_var("HOME");
+        std::env::set_var("USERPROFILE", user_folder.path());
+
+        let resolved = resolve_path(Path::new("project"), Path::new("~/skills"));
+
+        for (name, value) in names.into_iter().zip(previous) {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+        assert_eq!(resolved, user_folder.path().join("skills"));
     }
 
     #[test]

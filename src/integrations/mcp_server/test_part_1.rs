@@ -388,7 +388,9 @@ async fn mcp_subagent_flow_accepts_a_dos_short_project_root() {
         .expect("subagent id");
     let record = crate::tools::delegation::get_subagent_record(&short_root, id)
         .expect("MCP delegation record");
-    assert!(record.worktree_path.starts_with(&canonical_root));
+    assert!(record
+        .worktree_path
+        .starts_with(crate::paths::NibPaths::project_state(&canonical_root)));
     assert!(!record.worktree_path.starts_with(&short_root));
 
     let status = handle_request(

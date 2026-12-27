@@ -949,9 +949,10 @@ separate. `Ctrl+L` clears the idle transcript view without changing session hist
 to replace the draft; launch failure, invalid UTF-8 or oversized output preserves it.
 Drafts and editor backups stay inside an owner-private temporary directory. On Windows,
 inbox PowerShell applies a protected owner-only ACL before any draft is written; an
-unavailable ACL facility fails safely. Terminal restoration failure closes the TUI
-through its cleanup boundary. Editor output is bounded by the composer limit and
-uses the same control-character filtering as paste. Vim editing is not included.
+unavailable ACL facility fails safely. nib shows the reason when this fails.
+Terminal restoration failure closes the TUI through its cleanup boundary. Editor
+output is bounded by the composer limit and uses the same control-character
+filtering as paste. Vim editing is not included.
 
 Parity matrix (same command/session effect in both renderers):
 
@@ -1276,9 +1277,11 @@ Activation persists usage and installs structured restrictions and after-tool
 hooks before succeeding. Hooks retain ordinary terminal approval and audit.
 Skill instructions never override user scope, runtime permissions or explicit
 policy denies. Install/remove operate on `~/.config/nib/skills`, overridden by
-`NIB_SKILLS_DIR`. Installation preserves optional `agents/openai.yaml`, the manifest and declared references
-and assets within existing count, depth and byte bounds. Remote installation
-remains an explicit CLI action; review skill instructions, constraints and hooks.
+`NIB_SKILLS_DIR`. `~` is `HOME` when set, otherwise the Windows user folder
+(`%USERPROFILE%`). Installation preserves optional `agents/openai.yaml`, the
+manifest and declared references and assets within existing count, depth and byte
+bounds. Remote installation remains an explicit CLI action; review skill
+instructions, constraints and hooks.
 Local creation is ordinary authoring; `/skills create` is not a command.
 
 ### MCP

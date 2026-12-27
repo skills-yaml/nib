@@ -1068,3 +1068,16 @@ files and the new state is idle; it is kept in `replaced-<time>` beside
 `state.toml`. Two folders with content are never merged, and `nib doctor` names
 the legacy entry. On Windows a new move waits while its entries are open
 elsewhere, and an unfinished one asks the user to close them.
+
+## 2026-12-27 - T100: one home folder lookup
+
+- Type: decision
+- Source: T100
+- Confidence: high
+- Review: independent exact-candidate review before delivery
+- Supersedes: none
+
+Content:
+
+User-level lookups use `NibPaths::home_dir`: `HOME`, then `USERPROFILE`, ignoring
+empty values.

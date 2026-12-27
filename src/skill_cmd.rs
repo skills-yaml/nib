@@ -139,9 +139,9 @@ fn global_skills_dir() -> Result<PathBuf, String> {
     if let Some(path) = std::env::var_os("NIB_SKILLS_DIR") {
         return Ok(PathBuf::from(path));
     }
-    std::env::var("HOME")
-        .map(|home| PathBuf::from(home).join(".config/nib/skills"))
-        .map_err(|_| "could not determine the global skills directory".to_string())
+    nib::paths::NibPaths::home_dir()
+        .map(|home| home.join(".config/nib/skills"))
+        .ok_or_else(|| "could not determine the global skills directory".to_string())
 }
 
 pub fn installed_skills(project_root: &Path) -> Result<Vec<InstalledSkill>, String> {

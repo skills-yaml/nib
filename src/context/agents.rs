@@ -99,7 +99,7 @@ impl InstructionResolver {
         }
         Ok(Self {
             repository_root,
-            home: std::env::var_os("HOME").map(PathBuf::from),
+            home: crate::paths::NibPaths::home_dir(),
             cache: HashMap::new(),
             physical_reads: 0,
         })
@@ -657,7 +657,34 @@ pub fn load_agents_md(project_path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serial_test::serial;
     use tempfile::tempdir;
+
+    #[test]
+    #[serial]
+    fn global_instructions_use_the_user_folder_without_home() {
+        let user_folder = tempdir().expect("user folder");
+        let project = tempdir().expect("project");
+        fs::write(user_folder.path().join("AGENTS.md"), "user folder rule").expect("global");
+        let names = ["HOME", "USERPROFILE"];
+        let previous = names.map(std::env::var_os);
+        std::env::remove_var("HOME");
+        std::env::set_var("USERPROFILE", user_folder.path());
+
+        let resolver = InstructionResolver::new(project.path());
+
+        for (name, value) in names.into_iter().zip(previous) {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+        let resolved = resolver
+            .expect("resolver")
+            .resolve_for_scopes([project.path()])
+            .expect("resolution");
+        assert!(resolved.render().contains("user folder rule"));
+    }
 
     #[test]
     fn resolves_root_nested_and_local_precedence_then_refreshes() {

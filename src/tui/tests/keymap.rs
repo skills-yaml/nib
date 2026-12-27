@@ -17,6 +17,41 @@ fn editor_success_failure_and_invalid_output_recover_draft() {
     })
     .is_err());
 }
+/// Windows PowerShell cannot load its own modules when it inherits the module
+/// path of PowerShell 7.
+#[cfg(windows)]
+#[test]
+#[serial_test::serial]
+fn editor_opens_with_a_powershell_7_module_path() {
+    let program_files =
+        std::env::var_os("ProgramFiles").unwrap_or_else(|| r"C:\Program Files".into());
+    let modules = std::path::PathBuf::from(program_files).join(r"PowerShell\7\Modules");
+    let previous = std::env::var_os("PSModulePath");
+    std::env::set_var("PSModulePath", modules);
+
+    let edited = edit_draft_with("original", "editor", |_, path| {
+        std::fs::write(path, "edited")?;
+        Ok(true)
+    });
+
+    match previous {
+        Some(value) => std::env::set_var("PSModulePath", value),
+        None => std::env::remove_var("PSModulePath"),
+    }
+    assert_eq!(edited.expect("private editor directory"), "edited");
+}
+#[test]
+fn private_editor_directory_failure_shows_a_bounded_reason() {
+    let retained = "cannot create a private editor directory; original draft retained";
+    assert_eq!(private_directory_error(b" \r\n").to_string(), retained);
+    assert_eq!(
+        private_directory_error(b"Set-Acl : The module could\r\nnot be \x1bloaded.\r\n")
+            .to_string(),
+        format!("{retained}: Set-Acl : The module could not be loaded.")
+    );
+    let long = private_directory_error("\u{e9}".repeat(1000).as_bytes()).to_string();
+    assert_eq!(long.chars().count(), retained.chars().count() + 2 + 300);
+}
 #[cfg(unix)]
 #[test]
 fn editor_symlink_replacement_is_rejected() {
