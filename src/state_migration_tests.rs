@@ -3,6 +3,9 @@ use crate::paths::TestNibHome;
 use sha2::Digest;
 use std::cell::Cell;
 
+#[path = "state_migration_resume_tests.rs"]
+pub(super) mod resume;
+
 thread_local! {
     /// Runs once after a session directory's import, before its rename.
     pub(super) static AFTER_IMPORT: Cell<Option<fn(&Path)>> = const { Cell::new(None) };
@@ -13,6 +16,11 @@ thread_local! {
     pub(super) static AFTER_SET_ASIDE: Cell<Option<fn(&Path)>> = const { Cell::new(None) };
     /// Stops the run once after this many renames, as an interruption would.
     static STOP_AFTER_RENAMES: Cell<Option<usize>> = const { Cell::new(None) };
+    /// Moves that stop to just before the next rename, after its record is
+    /// written, instead of right after the last one.
+    static STOP_BEFORE_NEXT_RENAME: Cell<bool> = const { Cell::new(false) };
+    /// Fails the next check that a rename reaches the user home.
+    pub(super) static FAIL_PROBE: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Before each rename: stops a run that is to stop before its first one.
@@ -30,6 +38,9 @@ pub(super) fn renamed() -> Result<(), String> {
         return Ok(());
     };
     STOP_AFTER_RENAMES.set(Some(remaining - 1));
+    if STOP_BEFORE_NEXT_RENAME.get() {
+        return Ok(());
+    }
     interruption_point()
 }
 
@@ -181,7 +192,10 @@ fn files_below(directory: &Path) -> Vec<(PathBuf, Vec<u8>)> {
             } else if kind.is_dir() {
                 pending.push(path);
             } else {
-                files.push((relative, fs::read(&path).expect("file")));
+                // Windows does not let anyone read a lease its owner has locked.
+                let bytes = fs::read(&path)
+                    .unwrap_or_else(|error| format!("unreadable: {}", error.kind()).into_bytes());
+                files.push((relative, bytes));
             }
         }
     }
@@ -1086,8 +1100,13 @@ fn assert_complete(
 
 #[test]
 fn every_interruption_point_resumes() {
-    // The second value interrupts the resumed run as well.
-    for second in [None, Some(0), Some(1), Some(2)] {
+    // The second value interrupts the resumed run as well. A run stops right
+    // after a rename, or after what follows it, just before the next one.
+    for (before_next, second) in [false, true]
+        .into_iter()
+        .flat_map(|mode| [None, Some(0), Some(1), Some(2)].map(|second| (mode, second)))
+    {
+        STOP_BEFORE_NEXT_RENAME.set(before_next);
         let mut stops = 0;
         loop {
             let _home = TestNibHome::isolated();
@@ -1106,7 +1125,7 @@ fn every_interruption_point_resumes() {
             if completed {
                 break;
             }
-            let context = format!("stopped after {stops} renames, then {second:?}");
+            let context = format!("stopped after {stops} renames ({before_next}), then {second:?}");
             if second.is_some() {
                 STOP_AFTER_RENAMES.set(second);
                 let _ = load_profiles(&project.root);
@@ -1120,9 +1139,12 @@ fn every_interruption_point_resumes() {
         }
         // One stop before the first rename and one after each of the 18: 8
         // project entries, 7 profile entries, the session directory, its lock
-        // anchor and the pre-profile sessions.
-        assert_eq!(stops, 19, "second stop {second:?}");
+        // anchor and the pre-profile sessions. Nothing stops before a rename
+        // that does not come.
+        let expected = if before_next { 18 } else { 19 };
+        assert_eq!(stops, expected, "second stop {second:?}");
     }
+    STOP_BEFORE_NEXT_RENAME.set(false);
 }
 
 /// Leaves the project as 0.6.0 to 0.8.1 did after an interrupted move: the
@@ -1182,61 +1204,51 @@ fn unused_new_folders_give_way_to_the_old_ones_and_are_kept() {
             .unwrap();
         assert_eq!(record.status, "done");
         assert!(record.kept.contains(&replaced[0]));
-        // A finished move cannot take back what older versions wrote into the
-        // new profile: both memories stay, and the report names the old one.
-        let leftovers = relink::layout_report(&project.root)
-            .expect("layout")
-            .legacy
-            .into_iter()
-            .find(|line| line.contains("runtime state"));
-        if status == "moving" {
-            assert_eq!(leftovers, None);
-        } else {
-            let line = leftovers.expect("leftovers");
-            assert!(
-                line.ends_with(
-                    ": profiles/default/.legacy-state-migration-v1.json, profiles/default/memory.json"
-                ),
-                "{line}"
-            );
-        }
+        let report = relink::layout_report(&project.root).expect("layout");
+        assert_eq!(report.unmoved, [], "{status}");
+        assert_eq!(report.replaced, Vec::<PathBuf>::new(), "{status}");
+        assert!(!NibPaths::has_legacy_state(&project.root), "{status}");
     }
 }
 
 #[test]
 fn every_interruption_while_replacing_unused_folders_resumes() {
-    let mut stops = 0;
-    loop {
-        let _home = TestNibHome::isolated();
-        let project = project_with_unused_new_folders();
-        let before = movable_files(&project.legacy());
-        STOP_AFTER_RENAMES.set(Some(stops));
-        let first = load_profiles(&project.root);
-        let completed = STOP_AFTER_RENAMES.take().is_some();
-        assert_eq!(first.is_ok(), completed, "stop {stops}: {first:?}");
-        if completed {
-            break;
+    for before_next in [false, true] {
+        STOP_BEFORE_NEXT_RENAME.set(before_next);
+        let mut stops = 0;
+        loop {
+            let _home = TestNibHome::isolated();
+            let project = project_with_unused_new_folders();
+            let before = movable_files(&project.legacy());
+            STOP_AFTER_RENAMES.set(Some(stops));
+            let first = load_profiles(&project.root);
+            let completed = STOP_AFTER_RENAMES.take().is_some();
+            assert_eq!(first.is_ok(), completed, "stop {stops}: {first:?}");
+            if completed {
+                break;
+            }
+
+            load_profiles(&project.root).unwrap_or_else(|error| panic!("stop {stops}: {error}"));
+
+            let state = project.state();
+            let moved: Vec<(PathBuf, Vec<u8>)> = state_files(&state)
+                .into_iter()
+                .filter(|(path, bytes)| {
+                    !slashed(path).starts_with("replaced-")
+                        && !(bytes.is_empty() && slashed(path).contains("/.nib-lock-"))
+                })
+                .collect();
+            assert_eq!(moved, before, "stop {stops}");
+            let kept_skills = replaced_folders(&state)
+                .iter()
+                .filter(|folder| folder.join("profiles/default/managed-skills").is_dir())
+                .count();
+            assert_eq!(kept_skills, 1, "stop {stops}");
+            stops += 1;
         }
-
-        load_profiles(&project.root).unwrap_or_else(|error| panic!("stop {stops}: {error}"));
-
-        let state = project.state();
-        let moved: Vec<(PathBuf, Vec<u8>)> = state_files(&state)
-            .into_iter()
-            .filter(|(path, bytes)| {
-                !slashed(path).starts_with("replaced-")
-                    && !(bytes.is_empty() && slashed(path).contains("/.nib-lock-"))
-            })
-            .collect();
-        assert_eq!(moved, before, "stop {stops}");
-        let kept_skills = replaced_folders(&state)
-            .iter()
-            .filter(|folder| folder.join("profiles/default/managed-skills").is_dir())
-            .count();
-        assert_eq!(kept_skills, 1, "stop {stops}");
-        stops += 1;
+        assert!(stops > 15, "only {stops} interruption points");
     }
-    assert!(stops > 15, "only {stops} interruption points");
+    STOP_BEFORE_NEXT_RENAME.set(false);
 }
 
 #[test]
@@ -1315,6 +1327,7 @@ fn a_folder_written_while_it_is_set_aside_goes_back() {
 fn unused_folders_wait_while_the_new_state_is_in_use() {
     let _home = TestNibHome::isolated();
     let project = project_with_unused_new_folders();
+    finish_with_status(&project, "done");
     let heartbeat = project.state().join("profiles/default/presence/s-9.json");
     fs::create_dir_all(heartbeat.parent().unwrap()).unwrap();
     let beat = |updated_at: u64| {
@@ -1343,36 +1356,6 @@ fn unused_folders_wait_while_the_new_state_is_in_use() {
     beat(1);
     load_profiles(&project.root).expect("profiles");
     assert!(new_daemons(&project).join("cron.json").is_file());
-}
-
-#[test]
-fn an_unfinished_move_that_must_wait_creates_nothing_to_conflict_with() {
-    let _home = TestNibHome::isolated();
-    let project = LegacyProject::new();
-    record_unfinished_move(&project);
-    let lease = project.legacy().join("subagent-owner-leases/owner.lease");
-    fs::write(&lease, "{}").expect("lease");
-    let legacy = files_below(&project.legacy());
-
-    let registry = load_profiles(&project.root).expect("profiles");
-
-    assert_eq!(files_below(&project.legacy()), legacy);
-    let state = project.state();
-    assert!(!state.join("profiles").exists());
-    // What a running nib creates before the move can finish.
-    registry
-        .default_profile()
-        .ensure_state_dirs()
-        .expect("state directories");
-
-    fs::remove_file(&lease).expect("lease released");
-    load_profiles(&project.root).expect("profiles");
-    assert_eq!(
-        fs::read_to_string(state.join("profiles/default/memory.json")).unwrap(),
-        "{\"user\":{\"style\":\"terse\"}}"
-    );
-    assert!(new_daemons(&project).join("cron.json").is_file());
-    assert!(!NibPaths::has_legacy_state(&project.root));
 }
 
 #[test]

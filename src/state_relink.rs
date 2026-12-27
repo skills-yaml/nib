@@ -125,7 +125,20 @@ pub struct LayoutReport {
     /// States this folder had before a re-link replaced them, kept aside as
     /// `projects/.relinked-<key>-<time>`.
     pub asides: Vec<PathBuf>,
+    /// Entries the migration left in the project's `.nib`.
+    pub unmoved: Vec<UnmovedEntry>,
+    /// Replaced folders that hold data written while they were replaced.
+    pub replaced: Vec<PathBuf>,
     pub candidates: Vec<StateLinkCandidate>,
+}
+
+/// An entry of an older nib that the migration did not move.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnmovedEntry {
+    pub old: PathBuf,
+    pub new: PathBuf,
+    /// Neither copy gives way to the other, so the user chooses.
+    pub both_hold_content: bool,
 }
 
 /// The layout report of the folder at `project_root`.
@@ -154,6 +167,14 @@ pub fn layout_report(project_root: &Path) -> Result<LayoutReport, String> {
             .map(|(_, _, count)| count)
             .sum()
     });
+    let (unmoved, replaced) = if state_in_user_home {
+        (
+            unmoved_entries(&root, &state_dir),
+            used_replaced(&state_dir),
+        )
+    } else {
+        Default::default()
+    };
     Ok(LayoutReport {
         user_home,
         database: NibPaths::session_database().filter(|path| path.is_file()),
@@ -164,6 +185,8 @@ pub fn layout_report(project_root: &Path) -> Result<LayoutReport, String> {
         legacy: legacy_findings(&root),
         not_imported,
         asides: key.as_deref().map(aside_states).unwrap_or_default(),
+        unmoved,
+        replaced,
         candidates: find_candidates_with(&root, &counts)?,
     })
 }
@@ -575,6 +598,57 @@ fn legacy_entries(legacy: &Path) -> Vec<String> {
         );
     }
     entries
+}
+
+/// The entries the migration left in the project at `root`, whose state is in
+/// `state`. Sessions go to the database, so they have no other copy here.
+fn unmoved_entries(root: &Path, state: &Path) -> Vec<UnmovedEntry> {
+    if !NibPaths::has_legacy_state(root) {
+        return Vec::new();
+    }
+    let legacy = NibPaths::project_dir(root);
+    legacy_entries(&legacy)
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|entry| !entry.ends_with(crate::paths::LEGACY_PROFILE_SESSIONS))
+        .map(|entry| {
+            let entry = super::Move::new(&legacy, state, entry);
+            let both_hold_content =
+                super::classify_destinations(std::slice::from_ref(&entry), true)
+                    .is_ok_and(|destinations| !destinations.left.is_empty());
+            UnmovedEntry {
+                old: entry.source,
+                new: entry.destination,
+                both_hold_content,
+            }
+        })
+        .collect()
+}
+
+/// The `replaced-<time>` folders of `state` that hold more than nib wrote by
+/// itself: something was written while they were replaced, and nib stopped
+/// before it could put them back.
+fn used_replaced(state: &Path) -> Vec<PathBuf> {
+    let older_memories = [state.join("memory.json")];
+    let mut folders: Vec<PathBuf> = fs::read_dir(state)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(super::REPLACED_DIRECTORY_PREFIX)
+        })
+        .map(|entry| entry.path())
+        .filter(|folder| {
+            legacy_entries(folder).iter().any(|entry| {
+                !super::holds_only_nib_data(Path::new(entry), &folder.join(entry), &older_memories)
+            })
+        })
+        .collect();
+    folders.sort();
+    folders
 }
 
 /// Older nib files still in the project's `.nib`.

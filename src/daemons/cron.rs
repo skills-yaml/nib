@@ -55,6 +55,23 @@ struct CronState {
     occurrences: BTreeMap<String, CronOccurrence>,
 }
 
+/// Whether a schedule holds only the maintenance job nib schedules by itself
+/// in every turn, and nothing this version does not know.
+pub(crate) fn is_own_schedule(bytes: &[u8]) -> bool {
+    let (Ok(value), Ok(state)) = (
+        serde_json::from_slice::<serde_json::Value>(bytes),
+        serde_json::from_slice::<CronState>(bytes),
+    ) else {
+        return false;
+    };
+    state
+        .jobs
+        .keys()
+        .chain(state.occurrences.keys())
+        .all(|id| id == "curator")
+        && serde_json::to_value(&state).is_ok_and(|known| known == value)
+}
+
 struct OpenedCronState {
     state: CronState,
     file: Option<File>,

@@ -204,7 +204,7 @@ fn read_session(path: &Path) -> Result<(Session, String, std::time::SystemTime),
     Ok((session, sha256, modified))
 }
 
-fn open_no_follow(path: &Path) -> io::Result<fs::File> {
+pub(super) fn open_no_follow(path: &Path) -> io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]

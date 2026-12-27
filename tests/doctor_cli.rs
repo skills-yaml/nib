@@ -300,3 +300,100 @@ fn doctor_cli_reports_a_moved_project_and_relinks_its_sessions() {
     assert!(!after.contains("Moved?"), "{after}");
     assert!(after.contains("Checking nib layout... OK"), "{after}");
 }
+
+#[test]
+fn doctor_and_help_work_while_an_unfinished_state_move_stops_nib() {
+    let nib_home = tempfile::tempdir().expect("nib home");
+    let home = tempfile::tempdir().expect("home");
+    let project = tempfile::tempdir().expect("project");
+    let root = project.path().canonicalize().unwrap();
+    initialize_git(&root);
+    let mut config = NibConfig::default();
+    config.skills.enabled = false;
+    save_nib_config_full(&root, &mut config).expect("save config");
+    let nib = |argument: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_nib"))
+            .arg(argument)
+            .current_dir(&root)
+            .env("HOME", home.path())
+            .env("NIB_HOME", nib_home.path())
+            .env("NIB_NO_UPDATE_CHECK", "1")
+            .output()
+            .expect("run nib");
+        (
+            output.status.success(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+        )
+    };
+    let (healthy, report) = nib("doctor");
+    assert!(healthy, "{report}");
+
+    // Another nib still runs subagents in the project's old state folder.
+    let record = std::fs::read_dir(nib_home.path().join("projects"))
+        .expect("projects")
+        .map(|entry| entry.expect("entry").path().join("state.toml"))
+        .find(|path| path.is_file())
+        .expect("state record");
+    let finished = std::fs::read_to_string(&record).unwrap();
+    let unfinished = finished.replace("status = \"done\"", "status = \"moving\"");
+    assert_ne!(unfinished, finished);
+    std::fs::write(&record, unfinished).unwrap();
+    let old = root.join(".nib");
+    std::fs::create_dir_all(old.join("subagent-owner-leases")).unwrap();
+    std::fs::write(old.join("command-prefixes.json"), "{\"rules\":[]}").unwrap();
+    let lease = old.join("subagent-owner-leases/6f0c9a52-5f0e-4a57-9d51-3a1f6f3c1d11.lease");
+    let owner = std::fs::File::create(&lease).unwrap();
+    owner.lock().unwrap();
+
+    let (passed, report) = nib("doctor");
+    assert!(!passed, "{report}");
+    assert!(report.contains("nib cannot finish it now"), "{report}");
+    assert!(report.contains(&lease.display().to_string()), "{report}");
+    assert!(
+        report.contains("Checking nib layout... WARNING"),
+        "{report}"
+    );
+    assert!(report.contains("Doctor summary: Some checks FAILED."));
+    let (passed, help) = nib("--help");
+    assert!(passed, "{help}");
+
+    drop(owner);
+    let (passed, report) = nib("doctor");
+    assert!(passed, "{report}");
+    assert!(!old.join("command-prefixes.json").exists());
+    assert!(record
+        .parent()
+        .unwrap()
+        .join("command-prefixes.json")
+        .is_file());
+
+    // Two copies with content: the report names both and how to choose.
+    let state = record.parent().unwrap();
+    let daemons = Path::new("profiles/default/daemons");
+    let (old, new) = (old.join(daemons), state.join(daemons));
+    std::fs::create_dir_all(old.join("tasks")).unwrap();
+    std::fs::write(old.join("tasks/task-1.json"), "{}").unwrap();
+    std::fs::create_dir_all(new.join("tasks")).unwrap();
+    std::fs::write(new.join("pins.json"), "{\"pins\":[]}").unwrap();
+    let kept = state.join("replaced-20261227T000000.000000Z");
+    std::fs::create_dir_all(kept.join(daemons)).unwrap();
+    std::fs::write(kept.join(daemons).join("cron.json"), "{\"late\":1}").unwrap();
+    let (passed, report) = nib("doctor");
+    assert!(passed, "{report}");
+    assert!(
+        report.contains("Checking nib layout... WARNING"),
+        "{report}"
+    );
+    let (old, new) = (old.display(), new.display());
+    assert!(
+        report.contains(&format!(
+            "Not used: {old} was not moved because {new} also holds data. nib uses {new}. To use the old copy instead: stop nib, move {new} to a folder outside {}, then start nib again.",
+            state.display()
+        )),
+        "{report}"
+    );
+    assert!(
+        report.contains(&format!("Kept aside: {} holds data", kept.display())),
+        "{report}"
+    );
+}

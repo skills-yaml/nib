@@ -382,13 +382,14 @@ fn run_doctor_inner(project: &Path, fix: bool, confirm_no_legacy_processes: bool
         }
         Err(error) => {
             println!("FAILED ({error})");
+            print_layout(project, &nib_cfg);
             println!("==========");
             println!("Doctor summary: Some checks FAILED.");
             return false;
         }
     };
 
-    print_layout(project);
+    print_layout(project, &nib_cfg);
 
     // 5. Skills Discoverability
     print!("Checking Skills discoverability... ");
@@ -569,10 +570,10 @@ fn run_doctor_inner(project: &Path, fix: bool, confirm_no_legacy_processes: bool
 /// Reports where this project's nib files are (T082): the user home, the
 /// session database, the runtime state, older files left in the project and
 /// other states this folder may belong to. Nothing here fails the doctor.
-fn print_layout(project: &Path) {
+fn print_layout(project: &Path, config: &NibConfig) {
     print!("Checking nib layout... ");
     let report = match nib::state_migration::relink::layout_report(project) {
-        Ok(report) => report,
+        Ok(report) => without_configured_state(report, project, config),
         Err(error) => {
             println!("WARNING ({error})");
             return;
@@ -583,6 +584,8 @@ fn print_layout(project: &Path) {
     let attention = pending
         || interrupted
         || !report.not_imported.is_empty()
+        || !report.unmoved.is_empty()
+        || !report.replaced.is_empty()
         || report.candidates.iter().any(|candidate| {
             matches!(
                 candidate.kind,
@@ -616,6 +619,7 @@ fn print_layout(project: &Path) {
     for line in &report.legacy {
         println!("  Legacy: {line}");
     }
+    print_unused_copies(&report);
     print_kept_files(&report);
     // States of deleted folders accumulate; name a few of them.
     const MAX_ORPHANED_LINES: usize = 3;
@@ -659,6 +663,50 @@ fn print_layout(project: &Path) {
         println!(
             "  ... and {} more states of folders that no longer exist",
             orphaned - MAX_ORPHANED_LINES
+        );
+    }
+}
+
+/// The layout report without the state directories the configuration keeps in
+/// the project: nib uses them there.
+fn without_configured_state(
+    mut report: nib::state_migration::relink::LayoutReport,
+    project: &Path,
+    config: &NibConfig,
+) -> nib::state_migration::relink::LayoutReport {
+    let configured: Vec<PathBuf> = config
+        .profiles
+        .active
+        .iter()
+        .filter_map(|profile| {
+            let root = project.join(&profile.root).canonicalize().ok()?;
+            Some(root.join(profile.state_dir.as_ref()?))
+        })
+        .collect();
+    report
+        .unmoved
+        .retain(|entry| !configured.iter().any(|kept| entry.old.starts_with(kept)));
+    report
+}
+
+/// The copies nib does not use although they hold data, from the layout
+/// report, and how to use them.
+fn print_unused_copies(report: &nib::state_migration::relink::LayoutReport) {
+    for entry in report
+        .unmoved
+        .iter()
+        .filter(|entry| entry.both_hold_content)
+    {
+        let (old, new) = (entry.old.display(), entry.new.display());
+        println!(
+            "  Not used: {old} was not moved because {new} also holds data. nib uses {new}. To use the old copy instead: stop nib, move {new} to a folder outside {}, then start nib again.",
+            report.state_dir.display()
+        );
+    }
+    for folder in &report.replaced {
+        println!(
+            "  Kept aside: {} holds data written while nib replaced an unused folder. Move it elsewhere once you have checked it.",
+            folder.display()
         );
     }
 }
