@@ -17,18 +17,23 @@
 //!   the file identities that subagent receipts and locks are bound to are
 //!   kept. A destination that already exists is accepted only when it is an
 //!   identical file (an interrupted earlier move); the legacy duplicate is
-//!   then kept under `<project>/.nib/legacy-<time>/state/`. Anything else
-//!   stops the migration before it changes anything;
+//!   then kept under `<project>/.nib/legacy-<time>/state/`. A folder that was
+//!   never used (it holds only folders and zero-length files) gives way to the
+//!   other copy and is kept too, in `<state>/replaced-<time>/` when it was the
+//!   destination. Anything else stops the migration before it changes
+//!   anything;
 //! - **deferred while the state is in use**: a live session heartbeat, a
 //!   held session run lease, a subagent owner lease or a recorded managed
 //!   process leaves the state in place, and
 //!   [`crate::paths::NibPaths::project_state`] keeps resolving to it, until a
-//!   later run finds the project idle;
+//!   later run finds the project idle. On Windows, which cannot rename an open
+//!   file or a folder with one, a program that has an entry open defers it too;
 //! - **resumable and idempotent**: a state record written before the first
 //!   move makes every later run resolve to the user home, and each run moves
 //!   whatever legacy entries are still left. The record is written again
 //!   before each step, so it names every entry a stopped run moved, and a
-//!   later run that finds nothing left finishes it;
+//!   later run that finds nothing left finishes it. The profiles load only
+//!   after that run, so it never competes with newly created folders;
 //! - **serialized**: runs hold a file lock in the state directory.
 //!
 //! A user home on another file system than the project cannot take a rename;
@@ -52,6 +57,13 @@ const MIGRATION_LOCK_FILE: &str = ".state-migration.lock";
 /// Prefix of the directory that keeps legacy duplicates, shared with the
 /// configuration migration of phase 2.
 const LEGACY_DIRECTORY_PREFIX: &str = "legacy-";
+
+/// Prefix of the directory in a state directory that keeps the unused folders
+/// legacy entries replaced (T099).
+const REPLACED_DIRECTORY_PREFIX: &str = "replaced-";
+
+/// Most entries a folder may have to be recognized as unused.
+const MAX_UNUSED_TREE_ENTRIES: usize = 4_096;
 
 /// Probe file used to check that a rename reaches the user home.
 const RENAME_PROBE_PREFIX: &str = ".nib-state-move-probe-";
@@ -134,6 +146,37 @@ struct Move {
     relative: PathBuf,
     source: PathBuf,
     destination: PathBuf,
+}
+
+/// What happens to the entries whose destination already exists.
+#[derive(Default)]
+struct Destinations {
+    /// The legacy copy is an identical file or an unused folder: it is kept
+    /// aside in the project.
+    duplicates: Vec<PathBuf>,
+    /// The destination is an unused folder: it is kept aside in the state
+    /// directory and the legacy entry takes its place.
+    replace: Vec<PathBuf>,
+    /// Both hold content: neither changes.
+    left: Vec<PathBuf>,
+}
+
+/// What a run does, decided before it changes anything.
+struct MovePlan {
+    moves: Vec<Move>,
+    destinations: Destinations,
+    /// Entries that wait because the new state is in use, and why.
+    waiting: Option<(Vec<PathBuf>, String)>,
+    imports: Vec<sessions::SessionDirImport>,
+    pre_profile: Option<PathBuf>,
+}
+
+/// Where a run keeps what it does not move into place.
+struct Asides {
+    /// `<project>/.nib/legacy-<time>`.
+    legacy: PathBuf,
+    /// `<state>/replaced-<time>`.
+    replaced: PathBuf,
 }
 
 /// Creates a state directory. Directories created inside the user home are
@@ -226,6 +269,19 @@ pub fn migrate_project_state(
     })
 }
 
+/// Whether a run that moves the state of the folder at `project_root` stopped
+/// before it finished.
+pub(crate) fn is_move_unfinished(project_root: &Path) -> Result<bool, String> {
+    if NibPaths::is_managed_worktree(project_root) {
+        return Ok(false);
+    }
+    let Some(state) = NibPaths::user_state_dir(project_root) else {
+        return Ok(false);
+    };
+    let record = read_record(&state.join(STATE_RECORD_FILE))?;
+    Ok(record.is_some_and(|record| record.status != "done"))
+}
+
 fn migrate_locked(
     root: &Path,
     state: &Path,
@@ -262,8 +318,17 @@ fn migrate_locked(
     if let Some(reason) = live_activity(&legacy) {
         return Ok(StateMigration::Deferred(reason));
     }
-    let (duplicates, mut left) = classify_destinations(&moves, existing.is_some())?;
-    moves.retain(|entry| !left.contains(&entry.relative));
+    let mut destinations = classify_destinations(&moves, existing.is_some())?;
+    let waiting = destinations_in_use(state, &moves, &destinations.replace);
+    if let Some((_, reason)) = waiting.as_ref().filter(|_| existing.is_none()) {
+        return Ok(StateMigration::Deferred(reason.clone()));
+    }
+    moves.retain(|entry| {
+        !destinations.left.contains(&entry.relative)
+            && !waiting
+                .as_ref()
+                .is_some_and(|(entries, _)| entries.contains(&entry.relative))
+    });
     let conflicts: Vec<String> = imports
         .iter()
         .flat_map(|import| &import.conflicts)
@@ -277,12 +342,17 @@ fn migrate_locked(
             ));
         }
         for import in imports.iter().filter(|import| !import.conflicts.is_empty()) {
-            left.push(import.relative.clone());
+            destinations.left.push(import.relative.clone());
         }
         imports.retain(|import| import.conflicts.is_empty());
     }
     if moves.is_empty() && imports.is_empty() && pre_profile.is_none() {
-        return Ok(StateMigration::Deferred(left_reason(&legacy, &left)));
+        // Everything that can move has moved, so a stopped run ends here. What
+        // is left is looked at again on every start.
+        finish_current(root, state, profiles, existing)?;
+        return Ok(StateMigration::Deferred(
+            unmoved_reasons(&legacy, &destinations.left, waiting).join("; "),
+        ));
     }
     if !moves.is_empty() {
         if let Err(error) = probe_rename(&legacy, state) {
@@ -294,14 +364,56 @@ fn migrate_locked(
         }
     }
 
+    if let Some(path) = open_source(&moves, &imports, pre_profile.as_deref()) {
+        return postponed_by_open_entry(&path, existing.as_ref());
+    }
+
+    let plan = MovePlan {
+        moves,
+        destinations,
+        waiting,
+        imports,
+        pre_profile,
+    };
+    run_plan(plan, root, state, profiles, existing)
+}
+
+/// Carries out what [`migrate_locked`] decided, recording each step before it
+/// runs.
+fn run_plan(
+    plan: MovePlan,
+    root: &Path,
+    state: &Path,
+    profiles: &[String],
+    existing: Option<StateRecord>,
+) -> Result<StateMigration, String> {
+    let MovePlan {
+        moves,
+        mut destinations,
+        waiting,
+        imports,
+        pre_profile,
+    } = plan;
+    let legacy = NibPaths::project_dir(root);
+    let record_path = state.join(STATE_RECORD_FILE);
     // From here on the project resolves to the user home, so no process
     // writes new legacy state while the entries move.
     let mut record = existing.unwrap_or_else(|| new_record(root, "moving"));
     record.status = "moving".to_string();
     record.completed_at = None;
     write_record(&record_path, &record)?;
-    let backup = legacy_backup_dir(&legacy);
-    let mut moved = move_entries(&moves, &duplicates, &backup, &mut record, &record_path)?;
+    let Asides {
+        legacy: backup,
+        replaced,
+    } = aside_directories(&legacy, state);
+    let mut moved = move_entries(
+        &moves,
+        &mut destinations,
+        &backup,
+        &replaced,
+        &mut record,
+        &record_path,
+    )?;
     if !imports.is_empty() {
         let database = open_session_database()?;
         for import in &imports {
@@ -326,8 +438,8 @@ fn migrate_locked(
         write_moved_marker(&legacy, state, profile)?;
     }
     finish_record(&record_path, &mut record)?;
-    if !left.is_empty() {
-        tracing::warn!("{}", left_reason(&legacy, &left));
+    for reason in unmoved_reasons(&legacy, &destinations.left, waiting) {
+        tracing::warn!("{reason}");
     }
     Ok(StateMigration::Moved(moved))
 }
@@ -434,7 +546,7 @@ fn retire_directory(
         record.kept.push(kept_root);
     }
     write_record(record_path, record)?;
-    rename_no_replace(sessions, &kept).map_err(|error| move_error(sessions, &kept, &error))?;
+    move_entry(sessions, &kept)?;
     sync_parent(sessions);
     move_anchors(&anchors, &kept)?;
     Ok(format!(
@@ -443,13 +555,14 @@ fn retire_directory(
     ))
 }
 
-/// Renames each entry to the user home, or, for an identical duplicate the
-/// user home already holds, into `<backup>/state/`. Returns the moved
-/// entries.
+/// Renames each entry to the user home, or, for a duplicate of what the user
+/// home already holds, into `<backup>/state/`. An unused destination is first
+/// set aside in `replaced`. Returns the moved entries.
 fn move_entries(
     moves: &[Move],
-    duplicates: &[PathBuf],
+    destinations: &mut Destinations,
     backup: &Path,
+    replaced: &Path,
     record: &mut StateRecord,
     record_path: &Path,
 ) -> Result<Vec<String>, String> {
@@ -457,10 +570,21 @@ fn move_entries(
     for entry in moves {
         let relative = entry.relative.display().to_string();
         // Recorded before the rename, so a stopped run still names it.
-        if !record.moved.contains(&relative) {
+        let newly_named = !record.moved.contains(&relative);
+        if newly_named {
             record.moved.push(relative.clone());
         }
-        if duplicates.contains(&entry.relative) {
+        if destinations.replace.contains(&entry.relative)
+            && !set_aside_unused(entry, replaced, record, record_path)?
+        {
+            if newly_named {
+                record.moved.retain(|name| *name != relative);
+            }
+            write_record(record_path, record)?;
+            destinations.left.push(entry.relative.clone());
+            continue;
+        }
+        if destinations.duplicates.contains(&entry.relative) {
             let kept_root = backup.join("state");
             let kept = kept_root.join(&entry.relative);
             create_parent(&kept, false)?;
@@ -468,19 +592,60 @@ fn move_entries(
                 record.kept.push(kept_root);
             }
             write_record(record_path, record)?;
-            rename_no_replace(&entry.source, &kept)
-                .map_err(|error| move_error(&entry.source, &kept, &error))?;
+            move_entry(&entry.source, &kept)?;
+            sync_parent(&kept);
         } else {
             create_parent(&entry.destination, true)?;
             write_record(record_path, record)?;
-            rename_no_replace(&entry.source, &entry.destination)
-                .map_err(|error| move_error(&entry.source, &entry.destination, &error))?;
+            move_entry(&entry.source, &entry.destination)?;
         }
         sync_parent(&entry.source);
         sync_parent(&entry.destination);
         moved.push(relative);
     }
     Ok(moved)
+}
+
+/// Keeps the unused destination folder of `entry` under `replaced`, so the
+/// legacy entry can take its place. The folder is checked again once it is
+/// out of reach: if something was written to it meanwhile, it goes back and
+/// the result is `false`.
+fn set_aside_unused(
+    entry: &Move,
+    replaced: &Path,
+    record: &mut StateRecord,
+    record_path: &Path,
+) -> Result<bool, String> {
+    let aside = replaced.join(&entry.relative);
+    create_parent(&aside, true)?;
+    let newly_kept = !record.kept.iter().any(|kept| kept == replaced);
+    if newly_kept {
+        record.kept.push(replaced.to_path_buf());
+    }
+    write_record(record_path, record)?;
+    move_entry(&entry.destination, &aside)?;
+    sync_parent(&aside);
+    sync_parent(&entry.destination);
+    #[cfg(test)]
+    if let Some(hook) = tests::AFTER_SET_ASIDE.take() {
+        hook(&aside);
+    }
+    if is_unused_tree(&aside) {
+        return Ok(true);
+    }
+    rename_no_replace(&aside, &entry.destination).map_err(|error| {
+        format!(
+            "nib could not put {} back to {}: {error}; move it there yourself, then start nib again",
+            aside.display(),
+            entry.destination.display()
+        )
+    })?;
+    sync_parent(&entry.destination);
+    sync_parent(&aside);
+    if newly_kept {
+        record.kept.retain(|kept| kept != replaced);
+    }
+    Ok(false)
 }
 
 /// Imports the sessions of one legacy session directory, then keeps the
@@ -531,8 +696,7 @@ fn import_directory(
         }
     }
     write_record(record_path, record)?;
-    rename_no_replace(&import.source, &kept)
-        .map_err(|error| move_error(&import.source, &kept, &error))?;
+    move_entry(&import.source, &kept)?;
     sync_parent(&import.source);
     sync_parent(&kept);
     move_anchors(&anchors, &kept)?;
@@ -574,9 +738,7 @@ fn move_anchors(anchors: &[PathBuf], kept: &Path) -> Result<(), String> {
     };
     for anchor in anchors {
         if let Some(name) = anchor.file_name() {
-            let destination = kept_parent.join(name);
-            rename_no_replace(anchor, &destination)
-                .map_err(|error| move_error(anchor, &destination, &error))?;
+            move_entry(anchor, &kept_parent.join(name))?;
         }
     }
     if !anchors.is_empty() {
@@ -689,26 +851,24 @@ fn legacy_profile_ids(legacy: &Path) -> Result<Vec<std::ffi::OsString>, String> 
     Ok(ids)
 }
 
-/// Splits the entries whose destination already exists into identical
-/// files, whose legacy copy is kept aside, and entries left in place. Before
-/// the first move a differing destination stops the migration: nothing has
+/// Decides what happens to the entries whose destination already exists.
+/// Identical files and folders that were never used give way to the other
+/// copy; everything else is left in place. Before the first move a differing destination stops the migration: nothing has
 /// been decided yet, so the user chooses. Once the project's state lives in
 /// the user home, legacy entries that reappeared (an older version wrote
 /// them) and conflict are left in place and reported instead.
-fn classify_destinations(
-    moves: &[Move],
-    recorded: bool,
-) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> {
-    let mut duplicates = Vec::new();
-    let mut left = Vec::new();
+fn classify_destinations(moves: &[Move], recorded: bool) -> Result<Destinations, String> {
+    let mut destinations = Destinations::default();
     for entry in moves {
         if !exists(&entry.destination)? {
             continue;
         }
-        if identical_files(&entry.source, &entry.destination)? {
-            duplicates.push(entry.relative.clone());
+        if identical_files(&entry.source, &entry.destination)? || is_unused_tree(&entry.source) {
+            destinations.duplicates.push(entry.relative.clone());
+        } else if is_unused_tree(&entry.destination) {
+            destinations.replace.push(entry.relative.clone());
         } else if recorded {
-            left.push(entry.relative.clone());
+            destinations.left.push(entry.relative.clone());
         } else {
             return Err(format!(
                 "nib cannot move {} to {}: the destination already exists and differs; nothing was moved. Compare the two and remove the one you do not need.",
@@ -717,16 +877,211 @@ fn classify_destinations(
             ));
         }
     }
-    Ok((duplicates, left))
+    Ok(destinations)
 }
 
-fn left_reason(legacy: &Path, left: &[PathBuf]) -> String {
-    let names: Vec<String> = left.iter().map(|path| path.display().to_string()).collect();
-    format!(
-        "{} still holds {} after the state moved to nib's user home; they differ from the moved state and were left in place",
-        legacy.display(),
+/// Whether `path` is a folder nib created but never stored anything in: its
+/// tree holds only folders and zero-length files, such as locks. Links, other
+/// content, large trees and read errors count as used.
+fn is_unused_tree(path: &Path) -> bool {
+    let is_plain_directory = |metadata: &fs::Metadata| {
+        metadata.is_dir() && !crate::fs_security::metadata_is_link_or_reparse(metadata)
+    };
+    if !fs::symlink_metadata(path).is_ok_and(|metadata| is_plain_directory(&metadata)) {
+        return false;
+    }
+    let mut pending = vec![path.to_path_buf()];
+    let mut seen = 0;
+    while let Some(directory) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&directory) else {
+            return false;
+        };
+        for entry in entries {
+            seen += 1;
+            let Ok(entry) = entry else {
+                return false;
+            };
+            let path = entry.path();
+            let Ok(metadata) = fs::symlink_metadata(&path) else {
+                return false;
+            };
+            if seen > MAX_UNUSED_TREE_ENTRIES {
+                return false;
+            }
+            if is_plain_directory(&metadata) {
+                pending.push(path);
+            } else if !metadata.file_type().is_file()
+                || metadata.len() != 0
+                || crate::fs_security::metadata_is_link_or_reparse(&metadata)
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// The unused destination folders that cannot be set aside now, because the
+/// state in the user home is in use, and why.
+fn destinations_in_use(
+    state: &Path,
+    moves: &[Move],
+    replace: &[PathBuf],
+) -> Option<(Vec<PathBuf>, String)> {
+    if replace.is_empty() {
+        return None;
+    }
+    if let Some(reason) = live_activity(state) {
+        return Some((replace.to_vec(), reason));
+    }
+    let mut waiting = Vec::new();
+    let mut open = Vec::new();
+    for entry in moves
+        .iter()
+        .filter(|entry| replace.contains(&entry.relative))
+    {
+        if let Some(path) = open_elsewhere(&entry.destination) {
+            waiting.push(entry.relative.clone());
+            open.push(path.display().to_string());
+        }
+    }
+    (!waiting.is_empty()).then(|| {
+        (
+            waiting,
+            format!(
+                "another program has {} open; the runtime state moves once it is closed",
+                open.join(", ")
+            ),
+        )
+    })
+}
+
+/// Why entries stay in `legacy`, one line per reason.
+fn unmoved_reasons(
+    legacy: &Path,
+    left: &[PathBuf],
+    waiting: Option<(Vec<PathBuf>, String)>,
+) -> Vec<String> {
+    let names = |paths: &[PathBuf]| {
+        let names: Vec<String> = paths
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect();
         names.join(", ")
-    )
+    };
+    let mut reasons = Vec::new();
+    if !left.is_empty() {
+        reasons.push(format!(
+            "{} still holds {} after the state moved to nib's user home; they differ from the moved state and were left in place",
+            legacy.display(),
+            names(left)
+        ));
+    }
+    if let Some((entries, reason)) = waiting {
+        reasons.push(format!(
+            "{} still holds {}: {reason}",
+            legacy.display(),
+            names(&entries)
+        ));
+    }
+    reasons
+}
+
+/// The first entry of this run that another program has open.
+fn open_source(
+    moves: &[Move],
+    imports: &[sessions::SessionDirImport],
+    pre_profile: Option<&Path>,
+) -> Option<PathBuf> {
+    let session_directories: Vec<&Path> = imports
+        .iter()
+        .map(|import| import.source.as_path())
+        .chain(pre_profile)
+        .collect();
+    let anchors = session_directories
+        .iter()
+        .filter_map(|directory| directory.parent())
+        .flat_map(sessions::session_lock_anchors);
+    moves
+        .iter()
+        .map(|entry| entry.source.clone())
+        .chain(session_directories.iter().map(|path| path.to_path_buf()))
+        .chain(anchors)
+        .find_map(|source| open_elsewhere(&source))
+}
+
+/// The outcome of a run that finds `path` open in another program. Nothing
+/// has changed yet, so a new move waits. A move that already began cannot:
+/// nib would start with part of its state.
+fn postponed_by_open_entry(
+    path: &Path,
+    existing: Option<&StateRecord>,
+) -> Result<StateMigration, String> {
+    if existing.is_some_and(|record| record.status != "done") {
+        return Err(format!(
+            "another program has {} open, so nib cannot finish moving this project's runtime state; close that program and start nib again",
+            path.display()
+        ));
+    }
+    Ok(StateMigration::Deferred(format!(
+        "another program has {} open; the runtime state moves once it is closed",
+        path.display()
+    )))
+}
+
+/// The first entry in the tree at `path` that is open elsewhere. Windows
+/// refuses to rename an open file and a folder with one below it. Only a
+/// sharing violation counts: another error may be permanent, and the rename
+/// reports it. Links are checked themselves, never followed.
+#[cfg(windows)]
+fn open_elsewhere(path: &Path) -> Option<PathBuf> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
+    use windows_sys::Win32::Storage::FileSystem::{
+        DELETE, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY,
+    };
+    /// Most entries checked; the rename decides about the rest.
+    const MAX_CHECKED_ENTRIES: usize = 100_000;
+
+    let mut pending = vec![path.to_path_buf()];
+    let mut found = 1;
+    while let Some(current) = pending.pop() {
+        let opened = fs::OpenOptions::new()
+            .access_mode(DELETE | FILE_LIST_DIRECTORY)
+            .share_mode(0)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(&current);
+        if let Err(error) = &opened {
+            if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32) {
+                return Some(current);
+            }
+        }
+        // Closed before the children are listed: it shares nothing.
+        drop(opened);
+        let is_directory = fs::symlink_metadata(&current).is_ok_and(|metadata| {
+            metadata.is_dir() && !crate::fs_security::metadata_is_link_or_reparse(&metadata)
+        });
+        if !is_directory {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.filter_map(Result::ok) {
+            if found >= MAX_CHECKED_ENTRIES {
+                break;
+            }
+            found += 1;
+            pending.push(entry.path());
+        }
+    }
+    None
+}
+
+/// Elsewhere an open file or folder can be renamed.
+#[cfg(not(windows))]
+fn open_elsewhere(_path: &Path) -> Option<PathBuf> {
+    None
 }
 
 /// Leaves a "state moved" marker where an older version looks for its
@@ -862,13 +1217,15 @@ fn probe_rename(legacy: &Path, state: &Path) -> io::Result<()> {
     result
 }
 
-/// `<project>/.nib/legacy-<time>`: legacy duplicates go to its `state/`,
-/// the original session files to its `sessions/`.
-fn legacy_backup_dir(legacy: &Path) -> PathBuf {
-    legacy.join(format!(
-        "{LEGACY_DIRECTORY_PREFIX}{}",
-        chrono::Utc::now().format("%Y%m%dT%H%M%S%.6fZ")
-    ))
+/// The directories a run keeps things aside in. Legacy duplicates go to the
+/// `state/` of the one in the project, the original session files to its
+/// `sessions/`.
+fn aside_directories(legacy: &Path, state: &Path) -> Asides {
+    let time = chrono::Utc::now().format("%Y%m%dT%H%M%S%.6fZ");
+    Asides {
+        legacy: legacy.join(format!("{LEGACY_DIRECTORY_PREFIX}{time}")),
+        replaced: state.join(format!("{REPLACED_DIRECTORY_PREFIX}{time}")),
+    }
 }
 
 fn create_parent(path: &Path, private: bool) -> Result<(), String> {
@@ -889,6 +1246,17 @@ fn move_error(source: &Path, destination: &Path, error: &io::Error) -> String {
         source.display(),
         destination.display()
     )
+}
+
+/// Renames one entry of a migration, failing if `destination` exists.
+fn move_entry(source: &Path, destination: &Path) -> Result<(), String> {
+    #[cfg(test)]
+    tests::interruption_point()?;
+    rename_no_replace(source, destination)
+        .map_err(|error| move_error(source, destination, &error))?;
+    #[cfg(test)]
+    tests::renamed()?;
+    Ok(())
 }
 
 /// Renames `source` to `destination`, failing if `destination` exists.

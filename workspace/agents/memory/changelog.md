@@ -1081,3 +1081,18 @@ Recorded in `decisions.md` that displayed posture describes the profile root, th
 `/sandbox full-access` checks both the launch folder and the profile root, and that
 plain mode prints the posture after every session change. It clarifies the T094
 decision of the same date. T098 is in `development`.
+
+## 2026-12-27 - T099: an interrupted state move finishes first
+
+- Type: decision
+- Source: T099
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` that an unfinished state move resumes before profile
+folders are created, when an unused destination folder may be replaced and where it
+is kept, that folders with content are never merged, and how open entries postpone
+the move on Windows. T099 is in `development`.

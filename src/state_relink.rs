@@ -551,6 +551,32 @@ fn resolve_from(projects: &Path, from: &str, root: &Path) -> Result<String, Stri
     }
 }
 
+/// The runtime state entries an older nib left in `legacy`, relative to it,
+/// without the "state moved" markers.
+fn legacy_entries(legacy: &Path) -> Vec<String> {
+    let is_state = |entry: &String| {
+        let path = legacy.join(entry);
+        fs::symlink_metadata(&path).is_ok() && !super::is_moved_marker(&path)
+    };
+    let sessions = std::iter::once(&crate::paths::LEGACY_PROFILE_SESSIONS);
+    let mut entries: Vec<String> = crate::paths::LEGACY_STATE_ENTRIES
+        .iter()
+        .chain(sessions.clone())
+        .map(|entry| (*entry).to_string())
+        .filter(is_state)
+        .collect();
+    for id in super::legacy_profile_ids(legacy).unwrap_or_default() {
+        entries.extend(
+            crate::paths::LEGACY_PROFILE_STATE_ENTRIES
+                .iter()
+                .chain(sessions.clone())
+                .map(|entry| format!("profiles/{}/{entry}", id.to_string_lossy()))
+                .filter(is_state),
+        );
+    }
+    entries
+}
+
 /// Older nib files still in the project's `.nib`.
 fn legacy_findings(root: &Path) -> Vec<String> {
     let legacy = NibPaths::project_dir(root);
@@ -565,12 +591,7 @@ fn legacy_findings(root: &Path) -> Vec<String> {
     }
     let mut findings = Vec::new();
     if NibPaths::has_legacy_state(root) {
-        let entries: Vec<String> = crate::paths::LEGACY_STATE_ENTRIES
-            .iter()
-            .chain(std::iter::once(&crate::paths::LEGACY_PROFILE_SESSIONS))
-            .filter(|entry| legacy.join(entry).exists())
-            .map(|entry| (*entry).to_string())
-            .collect();
+        let entries = legacy_entries(&legacy);
         findings.push(if entries.is_empty() {
             format!(
                 "{} still holds runtime state of an older nib (in profiles/)",

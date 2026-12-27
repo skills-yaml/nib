@@ -275,7 +275,17 @@ pub struct ProfileRegistry {
 
 impl ProfileRegistry {
     pub fn load(base: &Path, config: &ProfilesConfig) -> Result<Self, ProfileError> {
-        let registry = Self::resolve(base, config, None)?;
+        let mut registry = Self::resolve(base, config, None)?;
+        if registry.has_unfinished_state_move(base)? {
+            // A stopped move finishes before anything below creates profile
+            // folders or copies older memory where its entries belong (T099).
+            registry.migrate_project_state(base)?;
+            registry = Self::resolve(base, config, None)?;
+            if registry.has_unfinished_state_move(base)? {
+                // It has to wait, so nothing is created for it to conflict with.
+                return Ok(registry);
+            }
+        }
         migration::migrate_legacy_state(base, registry.default_profile())?;
         let state_before = registry.state_locations();
         if registry.migrate_project_state(base)? || registry.state_locations() != state_before {
@@ -311,6 +321,28 @@ impl ProfileRegistry {
             .collect()
     }
 
+    /// The project folder and every other profile root.
+    fn state_roots(&self, base: &Path) -> Result<Vec<PathBuf>, ProfileError> {
+        let mut roots = vec![base.canonicalize()?];
+        for profile in self.profiles.values() {
+            if !roots.contains(&profile.root_path) {
+                roots.push(profile.root_path.clone());
+            }
+        }
+        Ok(roots)
+    }
+
+    /// Whether a state move of the project or of a profile root stopped
+    /// before it finished.
+    fn has_unfinished_state_move(&self, base: &Path) -> Result<bool, ProfileError> {
+        for root in self.state_roots(base)? {
+            if crate::state_migration::is_move_unfinished(&root).map_err(ProfileError::Migration)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Moves the legacy runtime state of the project and of every profile
     /// root to the user home (T082 phase 3). Configured state directories
     /// stay where they are. Returns whether anything moved.
@@ -321,14 +353,8 @@ impl ProfileRegistry {
             .filter(|profile| profile.configured_state)
             .map(|profile| profile.state_dir.clone())
             .collect();
-        let mut roots = vec![base.canonicalize()?];
-        for profile in self.profiles.values() {
-            if !roots.contains(&profile.root_path) {
-                roots.push(profile.root_path.clone());
-            }
-        }
         let mut moved = false;
-        for root in roots {
+        for root in self.state_roots(base)? {
             let profiles: Vec<String> = self
                 .profiles
                 .values()

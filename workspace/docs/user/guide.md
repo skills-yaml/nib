@@ -129,12 +129,21 @@ When this version loads a project that still has them, nib moves the state to
 - if your user home already holds a different version of an entry, nothing is
   moved and nib stops with a message naming both paths;
 - while the old state is in use (a running nib session, running subagents or
-  supervised processes), it stays in the project and nib keeps using it there;
-  the next start after they finish moves it;
+  supervised processes, or, on Windows, any program that has one of its files or
+  folders open), it stays in the project and nib keeps using it there; a later
+  start moves it;
 - if your user home is on another file system than the project, the state stays in
   the project and nib says so;
 - the move is recorded in `~/.nib/projects/<project-key>/state.toml` before each
-  step, and an interrupted move finishes on the next start;
+  step, and an interrupted move finishes on the next start, before nib creates new
+  state. On Windows, close any program that still has the old files open first;
+- versions 0.6.0 to 0.8.1 could leave scheduled jobs, background tasks, managed
+  skills or profile memory in `.nib/profiles/<id>/` after an interrupted move. nib
+  now moves scheduled jobs, background tasks and managed skills when the new folder
+  is still unused, and keeps that folder in `replaced-<time>/` beside `state.toml`.
+  A recovered job that is overdue may run once. If both places hold content, nib
+  changes neither and `nib doctor` names the entry. To choose the old copy, stop
+  nib, move the new entry somewhere safe, then start nib again;
 - each session file (`.nib/profiles/<id>/sessions/<session-id>.json`) is imported
   with its full content; nib checks every file before it changes anything, and a
   session the database already holds differently stops the migration with a message

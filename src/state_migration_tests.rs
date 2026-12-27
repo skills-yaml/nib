@@ -9,6 +9,28 @@ thread_local! {
     /// Stops the run once after a session directory's rename, as an
     /// interruption would.
     pub(super) static STOP_AFTER_IMPORT_RENAME: Cell<bool> = const { Cell::new(false) };
+    /// Runs once on an unused folder that was just set aside.
+    pub(super) static AFTER_SET_ASIDE: Cell<Option<fn(&Path)>> = const { Cell::new(None) };
+    /// Stops the run once after this many renames, as an interruption would.
+    static STOP_AFTER_RENAMES: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// Before each rename: stops a run that is to stop before its first one.
+pub(super) fn interruption_point() -> Result<(), String> {
+    if STOP_AFTER_RENAMES.get() == Some(0) {
+        STOP_AFTER_RENAMES.set(None);
+        return Err("stopped before a rename (test)".to_string());
+    }
+    Ok(())
+}
+
+/// After each rename: counts it, and stops the run after the last one.
+pub(super) fn renamed() -> Result<(), String> {
+    let Some(remaining) = STOP_AFTER_RENAMES.get() else {
+        return Ok(());
+    };
+    STOP_AFTER_RENAMES.set(Some(remaining - 1));
+    interruption_point()
 }
 
 /// A project laid out the way versions before T082 left it: runtime state,
@@ -167,6 +189,11 @@ fn files_below(directory: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     files
 }
 
+/// `path` with `/` separators on every platform.
+fn slashed(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
 /// The legacy files the migration moves: everything but the session
 /// directories (imported, then kept as a legacy copy) with their lock
 /// anchors, legacy worktrees and preferences.
@@ -174,7 +201,7 @@ fn movable_files(legacy: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     files_below(legacy)
         .into_iter()
         .filter(|(path, _)| {
-            let text = path.to_string_lossy();
+            let text = slashed(path);
             !text.starts_with("worktrees")
                 && !text.starts_with("config.toml")
                 && !text.starts_with("skills")
@@ -190,7 +217,7 @@ fn session_files(legacy: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     files_below(legacy)
         .into_iter()
         .filter(|(path, _)| {
-            let text = path.to_string_lossy();
+            let text = slashed(path);
             text.starts_with("profiles/")
                 && (text.contains("/sessions/") || text.contains("/.nib-lock-8-sessions-"))
         })
@@ -241,6 +268,10 @@ fn a_populated_legacy_layout_moves_to_the_user_home_without_loss() {
     let StateMigration::Moved(moved) = outcome else {
         panic!("expected a move, got {outcome:?}");
     };
+    let moved: Vec<String> = moved
+        .iter()
+        .map(|entry| slashed(Path::new(entry)))
+        .collect();
     assert!(moved.contains(&"subagents".to_string()), "{moved:?}");
     assert!(moved.contains(&"profiles/default/memory.json".to_string()));
     assert_eq!(NibPaths::project_state(&project.root), project.state());
@@ -587,7 +618,7 @@ fn managed_worktrees_keep_their_state_inside_themselves() {
     fs::write(
         state.join(PROJECT_IDENTITY_FILE),
         format!(
-            "version = 1\nroot = \"{}\"\n",
+            "version = 1\nroot = '{}'\n",
             other.path().canonicalize().unwrap().display()
         ),
     )
@@ -859,7 +890,7 @@ fn a_run_stopped_after_the_last_rename_is_finished_by_the_next_one() {
     assert!(record
         .imported
         .iter()
-        .any(|entry| entry.starts_with("profiles/default/sessions:")));
+        .any(|entry| slashed(Path::new(entry)).starts_with("profiles/default/sessions:")));
 
     assert_eq!(project.migrate(), Ok(StateMigration::Current));
 
@@ -945,4 +976,471 @@ fn a_session_directory_over_the_entry_limit_stops_the_migration() {
     assert!(error.contains("more than"), "{error}");
     assert_eq!(files_below(&project.legacy()), legacy);
     assert!(!project.state().join(STATE_RECORD_FILE).exists());
+}
+
+/// What a nib start does with the profiles of a project.
+fn load_profiles(root: &Path) -> Result<crate::profile::ProfileRegistry, String> {
+    crate::profile::ProfileRegistry::load(root, &crate::config::ProfilesConfig::default())
+        .map_err(|error| error.to_string())
+}
+
+/// Leaves the project as a run that stopped right after its first record.
+fn record_unfinished_move(project: &LegacyProject) {
+    let state = project.state();
+    ensure_state_directory(&state).expect("state");
+    write_record(
+        &state.join(STATE_RECORD_FILE),
+        &new_record(&project.root, "moving"),
+    )
+    .expect("record");
+}
+
+#[test]
+fn an_interrupted_move_finishes_when_the_profiles_load() {
+    let _home = TestNibHome::isolated();
+    let project = LegacyProject::new();
+    let before = movable_files(&project.legacy());
+    record_unfinished_move(&project);
+
+    load_profiles(&project.root).expect("profiles");
+
+    let state = project.state();
+    let read = |relative: &str| fs::read_to_string(state.join(relative)).ok();
+    assert_eq!(
+        [
+            read("profiles/default/daemons/cron.json"),
+            read("profiles/default/managed-skills/tidy/SKILL.md"),
+            read("profiles/default/memory.json"),
+        ],
+        [
+            Some("{\"jobs\":[]}".to_string()),
+            Some("# Tidy".to_string()),
+            Some("{\"user\":{\"style\":\"terse\"}}".to_string()),
+        ]
+    );
+    assert_eq!(state_files(&state), before);
+    let record = read_record(&state.join(STATE_RECORD_FILE))
+        .unwrap()
+        .unwrap();
+    assert_eq!(record.status, "done");
+}
+
+/// The `replaced-<time>` directories of a state directory.
+fn replaced_folders(state: &Path) -> Vec<PathBuf> {
+    fs::read_dir(state)
+        .expect("state")
+        .map(|entry| entry.expect("entry").path())
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("replaced-"))
+        })
+        .collect()
+}
+
+/// Every original file is where it belongs: moved with the same bytes, or,
+/// for the sessions, imported and kept in the project.
+fn assert_complete(
+    project: &LegacyProject,
+    before: &[(PathBuf, Vec<u8>)],
+    sessions_before: &[(PathBuf, Vec<u8>)],
+    context: &str,
+) {
+    let state = project.state();
+    assert_eq!(state_files(&state), before, "{context}");
+    assert!(replaced_folders(&state).is_empty(), "{context}");
+    let ids: Vec<String> = database_sessions(&state)
+        .iter()
+        .map(|session| session.id.clone())
+        .collect();
+    assert_eq!(ids, ["s-1", "s-2"], "{context}");
+    let mut homes: Vec<PathBuf> = legacy_copies(&project.legacy())
+        .iter()
+        .map(|copy| copy.join("sessions"))
+        .collect();
+    homes.push(project.legacy());
+    for (path, bytes) in sessions_before {
+        assert!(
+            homes
+                .iter()
+                .any(|home| fs::read(home.join(path)).is_ok_and(|kept| kept == *bytes)),
+            "{context}: {} is lost",
+            path.display()
+        );
+    }
+    assert!(
+        homes
+            .iter()
+            .any(|home| home.join("sessions/old-1.json").is_file()),
+        "{context}: the pre-profile session is lost"
+    );
+    let record = read_record(&state.join(STATE_RECORD_FILE))
+        .unwrap()
+        .unwrap();
+    assert_eq!(record.status, "done", "{context}");
+    assert!(
+        !NibPaths::has_legacy_state(&project.root),
+        "{context}: {:?}",
+        files_below(&project.legacy())
+    );
+}
+
+#[test]
+fn every_interruption_point_resumes() {
+    // The second value interrupts the resumed run as well.
+    for second in [None, Some(0), Some(1), Some(2)] {
+        let mut stops = 0;
+        loop {
+            let _home = TestNibHome::isolated();
+            let project = LegacyProject::new();
+            project.write("sessions/old-1.json", &legacy_session("old-1", "old"));
+            let before: Vec<(PathBuf, Vec<u8>)> = movable_files(&project.legacy())
+                .into_iter()
+                .filter(|(path, _)| !path.starts_with("sessions"))
+                .collect();
+            let sessions_before = session_files(&project.legacy());
+
+            STOP_AFTER_RENAMES.set(Some(stops));
+            let first = load_profiles(&project.root);
+            let completed = STOP_AFTER_RENAMES.take().is_some();
+            assert_eq!(first.is_ok(), completed, "stop {stops}: {first:?}");
+            if completed {
+                break;
+            }
+            let context = format!("stopped after {stops} renames, then {second:?}");
+            if second.is_some() {
+                STOP_AFTER_RENAMES.set(second);
+                let _ = load_profiles(&project.root);
+                STOP_AFTER_RENAMES.set(None);
+            }
+
+            load_profiles(&project.root).unwrap_or_else(|error| panic!("{context}: {error}"));
+
+            assert_complete(&project, &before, &sessions_before, &context);
+            stops += 1;
+        }
+        // One stop before the first rename and one after each of the 18: 8
+        // project entries, 7 profile entries, the session directory, its lock
+        // anchor and the pre-profile sessions.
+        assert_eq!(stops, 19, "second stop {second:?}");
+    }
+}
+
+/// Leaves the project as 0.6.0 to 0.8.1 did after an interrupted move: the
+/// daemon and skill folders were created anew, and the old ones stayed.
+fn project_with_unused_new_folders() -> LegacyProject {
+    let project = LegacyProject::new();
+    record_unfinished_move(&project);
+    let new_state = project.state().join("profiles/default");
+    fs::create_dir_all(new_state.join("managed-skills")).expect("skills folder");
+    drop(
+        crate::daemons::workload::DurableTaskStore::at_daemon_dir(new_state.join("daemons"))
+            .expect("task store"),
+    );
+    project
+}
+
+fn new_daemons(project: &LegacyProject) -> PathBuf {
+    project.state().join("profiles/default/daemons")
+}
+
+fn finish_with_status(project: &LegacyProject, status: &str) {
+    let path = project.state().join(STATE_RECORD_FILE);
+    let mut record = read_record(&path).unwrap().unwrap();
+    record.status = status.to_string();
+    write_record(&path, &record).expect("record");
+}
+
+#[test]
+fn unused_new_folders_give_way_to_the_old_ones_and_are_kept() {
+    for status in ["moving", "done"] {
+        let _home = TestNibHome::isolated();
+        let project = project_with_unused_new_folders();
+        finish_with_status(&project, status);
+        let unused = files_below(&new_daemons(&project));
+        assert!(!unused.is_empty(), "the task store creates its locks");
+        assert!(unused.iter().all(|(_, bytes)| bytes.is_empty()));
+
+        load_profiles(&project.root).expect("profiles");
+
+        let state = project.state();
+        assert_eq!(
+            fs::read_to_string(new_daemons(&project).join("cron.json")).unwrap(),
+            "{\"jobs\":[]}"
+        );
+        assert!(state
+            .join("profiles/default/managed-skills/tidy/SKILL.md")
+            .is_file());
+        let replaced = replaced_folders(&state);
+        assert_eq!(replaced.len(), 1, "{status}: {replaced:?}");
+        assert_eq!(
+            files_below(&replaced[0].join("profiles/default/daemons")),
+            unused
+        );
+        assert!(replaced[0].join("profiles/default/managed-skills").is_dir());
+        let record = read_record(&state.join(STATE_RECORD_FILE))
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.status, "done");
+        assert!(record.kept.contains(&replaced[0]));
+        // A finished move cannot take back what older versions wrote into the
+        // new profile: both memories stay, and the report names the old one.
+        let leftovers = relink::layout_report(&project.root)
+            .expect("layout")
+            .legacy
+            .into_iter()
+            .find(|line| line.contains("runtime state"));
+        if status == "moving" {
+            assert_eq!(leftovers, None);
+        } else {
+            let line = leftovers.expect("leftovers");
+            assert!(
+                line.ends_with(
+                    ": profiles/default/.legacy-state-migration-v1.json, profiles/default/memory.json"
+                ),
+                "{line}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_interruption_while_replacing_unused_folders_resumes() {
+    let mut stops = 0;
+    loop {
+        let _home = TestNibHome::isolated();
+        let project = project_with_unused_new_folders();
+        let before = movable_files(&project.legacy());
+        STOP_AFTER_RENAMES.set(Some(stops));
+        let first = load_profiles(&project.root);
+        let completed = STOP_AFTER_RENAMES.take().is_some();
+        assert_eq!(first.is_ok(), completed, "stop {stops}: {first:?}");
+        if completed {
+            break;
+        }
+
+        load_profiles(&project.root).unwrap_or_else(|error| panic!("stop {stops}: {error}"));
+
+        let state = project.state();
+        let moved: Vec<(PathBuf, Vec<u8>)> = state_files(&state)
+            .into_iter()
+            .filter(|(path, bytes)| {
+                !slashed(path).starts_with("replaced-")
+                    && !(bytes.is_empty() && slashed(path).contains("/.nib-lock-"))
+            })
+            .collect();
+        assert_eq!(moved, before, "stop {stops}");
+        let kept_skills = replaced_folders(&state)
+            .iter()
+            .filter(|folder| folder.join("profiles/default/managed-skills").is_dir())
+            .count();
+        assert_eq!(kept_skills, 1, "stop {stops}");
+        stops += 1;
+    }
+    assert!(stops > 15, "only {stops} interruption points");
+}
+
+#[test]
+fn folders_with_content_on_both_sides_stay_and_are_named() {
+    let _home = TestNibHome::isolated();
+    let project = project_with_unused_new_folders();
+    fs::write(
+        new_daemons(&project).join("cron.json"),
+        "{\"jobs\":[\"new\"]}",
+    )
+    .expect("new job");
+    let old = files_below(&project.legacy().join("profiles/default/daemons"));
+    let new = files_below(&new_daemons(&project));
+
+    for _ in 0..2 {
+        load_profiles(&project.root).expect("profiles");
+
+        assert_eq!(
+            files_below(&project.legacy().join("profiles/default/daemons")),
+            old
+        );
+        assert_eq!(files_below(&new_daemons(&project)), new);
+        let report = relink::layout_report(&project.root).expect("layout");
+        assert_eq!(report.state_status.as_deref(), Some("done"));
+        let runtime: Vec<&String> = report
+            .legacy
+            .iter()
+            .filter(|line| line.contains("runtime state"))
+            .collect();
+        assert_eq!(runtime.len(), 1, "{runtime:?}");
+        assert!(
+            runtime[0].ends_with("runtime state of an older nib: profiles/default/daemons"),
+            "{runtime:?}"
+        );
+    }
+    // The other unused folder was still repaired.
+    assert!(project
+        .state()
+        .join("profiles/default/managed-skills/tidy/SKILL.md")
+        .is_file());
+}
+
+#[test]
+fn a_folder_written_while_it_is_set_aside_goes_back() {
+    let _home = TestNibHome::isolated();
+    let project = project_with_unused_new_folders();
+    AFTER_SET_ASIDE.set(Some(|aside: &Path| {
+        fs::write(aside.join("cron.json"), "{\"jobs\":[\"late\"]}").expect("late write");
+    }));
+
+    load_profiles(&project.root).expect("profiles");
+
+    assert_eq!(
+        fs::read_to_string(new_daemons(&project).join("cron.json")).unwrap(),
+        "{\"jobs\":[\"late\"]}"
+    );
+    assert_eq!(
+        fs::read_to_string(project.legacy().join("profiles/default/daemons/cron.json")).unwrap(),
+        "{\"jobs\":[]}"
+    );
+    let record = read_record(&project.state().join(STATE_RECORD_FILE))
+        .unwrap()
+        .unwrap();
+    assert_eq!(record.status, "done");
+    assert!(
+        !record
+            .moved
+            .iter()
+            .any(|entry| slashed(Path::new(entry)) == "profiles/default/daemons"),
+        "{:?}",
+        record.moved
+    );
+}
+
+#[test]
+fn unused_folders_wait_while_the_new_state_is_in_use() {
+    let _home = TestNibHome::isolated();
+    let project = project_with_unused_new_folders();
+    let heartbeat = project.state().join("profiles/default/presence/s-9.json");
+    fs::create_dir_all(heartbeat.parent().unwrap()).unwrap();
+    let beat = |updated_at: u64| {
+        fs::write(
+            &heartbeat,
+            format!("{{\"session_id\":\"s-9\",\"folder\":\"/w\",\"updated_at\":{updated_at}}}"),
+        )
+        .unwrap();
+    };
+    beat(unix_now());
+    let unused = files_below(&new_daemons(&project));
+
+    load_profiles(&project.root).expect("profiles");
+    assert!(matches!(
+        project.migrate(),
+        Ok(StateMigration::Deferred(reason)) if reason.contains("session is running")
+    ));
+
+    assert_eq!(files_below(&new_daemons(&project)), unused);
+    assert!(project
+        .legacy()
+        .join("profiles/default/daemons/cron.json")
+        .is_file());
+    assert!(replaced_folders(&project.state()).is_empty());
+
+    beat(1);
+    load_profiles(&project.root).expect("profiles");
+    assert!(new_daemons(&project).join("cron.json").is_file());
+}
+
+#[test]
+fn an_unfinished_move_that_must_wait_creates_nothing_to_conflict_with() {
+    let _home = TestNibHome::isolated();
+    let project = LegacyProject::new();
+    record_unfinished_move(&project);
+    let lease = project.legacy().join("subagent-owner-leases/owner.lease");
+    fs::write(&lease, "{}").expect("lease");
+    let legacy = files_below(&project.legacy());
+
+    let registry = load_profiles(&project.root).expect("profiles");
+
+    assert_eq!(files_below(&project.legacy()), legacy);
+    let state = project.state();
+    assert!(!state.join("profiles").exists());
+    // What a running nib creates before the move can finish.
+    registry
+        .default_profile()
+        .ensure_state_dirs()
+        .expect("state directories");
+
+    fs::remove_file(&lease).expect("lease released");
+    load_profiles(&project.root).expect("profiles");
+    assert_eq!(
+        fs::read_to_string(state.join("profiles/default/memory.json")).unwrap(),
+        "{\"user\":{\"style\":\"terse\"}}"
+    );
+    assert!(new_daemons(&project).join("cron.json").is_file());
+    assert!(!NibPaths::has_legacy_state(&project.root));
+}
+
+#[test]
+fn an_empty_legacy_folder_that_reappears_is_kept_aside() {
+    let _home = TestNibHome::isolated();
+    let project = LegacyProject::new();
+    load_profiles(&project.root).expect("profiles");
+    let state = files_below(&project.state().join("profiles"));
+    fs::create_dir_all(project.legacy().join("profiles/default/daemons/tasks")).unwrap();
+
+    load_profiles(&project.root).expect("profiles again");
+
+    assert_eq!(files_below(&project.state().join("profiles")), state);
+    assert!(!NibPaths::has_legacy_state(&project.root));
+    assert!(legacy_copies(&project.legacy())
+        .iter()
+        .any(|copy| copy.join("state/profiles/default/daemons/tasks").is_dir()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_new_folder_with_a_link_is_never_replaced() {
+    let _home = TestNibHome::isolated();
+    let target = tempfile::tempdir().expect("target");
+    let linked_folder = project_with_unused_new_folders();
+    let link = new_daemons(&linked_folder).join("tasks/link");
+    std::os::unix::fs::symlink(target.path(), &link).unwrap();
+    // The folder itself may be a link, too.
+    let skills = linked_folder
+        .state()
+        .join("profiles/default/managed-skills");
+    fs::remove_dir(&skills).unwrap();
+    std::os::unix::fs::symlink(target.path(), &skills).unwrap();
+
+    let outcome = linked_folder.migrate().expect("migration");
+
+    assert!(matches!(outcome, StateMigration::Moved(_)), "{outcome:?}");
+    for link in [&link, &skills] {
+        assert!(fs::symlink_metadata(link).unwrap().is_symlink());
+    }
+    assert!(replaced_folders(&linked_folder.state()).is_empty());
+    for kept in ["daemons/cron.json", "managed-skills/tidy/SKILL.md"] {
+        assert!(linked_folder
+            .legacy()
+            .join("profiles/default")
+            .join(kept)
+            .is_file());
+    }
+    assert_eq!(fs::read_dir(target.path()).unwrap().count(), 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn an_unfinished_move_names_the_open_file_and_finishes_once_it_is_closed() {
+    let _home = TestNibHome::isolated();
+    let project = LegacyProject::new();
+    record_unfinished_move(&project);
+    let legacy = files_below(&project.legacy());
+    let open = fs::File::open(project.legacy().join("profiles/default/daemons/cron.json"))
+        .expect("open file");
+
+    let error = load_profiles(&project.root).expect_err("open entry");
+
+    assert!(error.contains("cron.json"), "{error}");
+    assert!(error.contains("close that program"), "{error}");
+    assert!(!project.state().join("profiles").exists());
+    drop(open);
+    assert_eq!(files_below(&project.legacy()), legacy);
+    load_profiles(&project.root).expect("profiles");
+    assert!(new_daemons(&project).join("cron.json").is_file());
 }

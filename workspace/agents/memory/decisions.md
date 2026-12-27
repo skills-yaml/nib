@@ -1050,3 +1050,21 @@ launch folder and the profile root to be trusted and unpinned. A saved or config
 `full-access` is held by the pins of the profile root. Plain mode prints the posture
 after every session change. `/new` and `/clear` start from configured defaults, and
 subagents do not inherit the session's mode or sandbox.
+
+## 2026-12-27 - T099: an interrupted state move finishes first
+
+- Type: decision
+- Source: T099
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none; clarifies the T082 state migration
+
+Content:
+
+An unfinished state move resumes before any profile folder is created or older
+memory is copied. If it has to wait, loading the profiles creates nothing either.
+A destination folder is replaced only when it holds just folders and zero-length
+files and the new state is idle; it is kept in `replaced-<time>` beside
+`state.toml`. Two folders with content are never merged, and `nib doctor` names
+the legacy entry. On Windows a new move waits while its entries are open
+elsewhere, and an unfinished one asks the user to close them.

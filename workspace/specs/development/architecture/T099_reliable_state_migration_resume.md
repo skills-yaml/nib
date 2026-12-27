@@ -22,8 +22,9 @@ prevented, and affected projects are repaired when that is unambiguous.
 
 ## Scope
 
-- Finish an unfinished move before profile folders are created.
-- Replace an unused destination folder, keeping it aside.
+- Finish an unfinished move before profile folders are created. If it must wait,
+  loading the profiles creates nothing for it to conflict with.
+- Replace an unused destination folder, keeping it aside, unless the new state is in use.
 - On Windows, postpone the move while its files or folders are open elsewhere.
 - Name leftover profile entries in `nib doctor`.
 - Make the migration tests portable to Windows.
@@ -84,9 +85,21 @@ prevented, and affected projects are repaired when that is unambiguous.
 
 ## Memory Impact
 
-Status: pending
-Rationale: Record the resume order and unused-folder rule in decisions.md and changelog.md before done.
+Status: updated
+Rationale: The resume order and the unused-folder rule are recorded in
+[workspace/agents/memory/decisions.md](../../../agents/memory/decisions.md) and
+[workspace/agents/memory/changelog.md](../../../agents/memory/changelog.md).
 
 ## Evidence and Lifecycle Events
 
 - **2026-12-27:** Created in development after Windows CI run 52099482678 and source review.
+- **2026-12-27:** The resume test failed before the fix: `cron.json` and the managed
+  skill were not moved, and the profile memory held the older project memory. It passes
+  with the fix, as do tests that interrupt the move before the first rename and after
+  each of its 18 renames, and interrupt the resumed run again.
+- **2026-12-27:** The Windows-only check for open files and its test are not compiled or
+  run yet; AC-4, AC-5 and the Windows part of AC-7 stay open until hosted Windows CI.
+- Known limits: entries that hold content in both places stay where they are, including a
+  profile memory that an earlier version replaced with the older project memory. A nib
+  process that starts at the same moment as a first move can still create a second
+  migration marker in `.nib`; `nib doctor` names it.
