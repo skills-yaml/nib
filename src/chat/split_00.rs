@@ -569,6 +569,27 @@ pub(crate) fn plain_goodbye(
     nib::interactive::bounded_public_text(&message, sensitive_values, 64 * 1024, true)
 }
 
+/// Shows the permissions the next run in this session will use. A failure is
+/// reported, so a session is never entered without a word about them.
+fn print_session_posture(
+    project: &Path,
+    profile_id: &str,
+    session_store: &SessionStore,
+    session_id: &str,
+    sensitive_values: &[String],
+) {
+    let status = format_session_status(project, profile_id, session_store, session_id, "idle")
+        .unwrap_or_else(|error| {
+            format!(
+                "Could not show this session's permissions: {error}. Run /status before continuing."
+            )
+        });
+    println!(
+        "{}",
+        nib::interactive::bounded_public_text(&status, sensitive_values, 64 * 1024, true)
+    );
+}
+
 pub(crate) fn run_plain_with_input(
     args: &ChatArgs,
     project: &Path,
@@ -632,9 +653,10 @@ pub(crate) fn run_plain_with_input_and_modal_state(
 
     let active = nib::interactive::bounded_public_text(&active, &sensitive_values, 512, false);
     println!("\nnib  |  mode: plain  |  session: {sid}  |  provider: {active}");
-    if let Ok(status) = format_session_status(project, &profile_id, &session_store, &sid, "idle") {
-        println!("{status}");
-    }
+    let print_posture = |sid: &str| {
+        print_session_posture(project, &profile_id, &session_store, sid, &sensitive_values)
+    };
+    print_posture(&sid);
     println!("Type message, queue: <text>, or /help. Enter never steers. Ctrl+C to exit.\n");
 
     // Show recent history (last few)
@@ -803,6 +825,7 @@ pub(crate) fn run_plain_with_input_and_modal_state(
                     sid = session_id;
                     println!("{}", public_output(&output));
                     println!("{}", public_output(&disposition));
+                    print_posture(&sid);
                 }
                 Ok(InteractiveEffect::SelectSession(selection)) => {
                     match select_session_from_console(&input, &session_store, &sid, &selection) {
@@ -812,6 +835,7 @@ pub(crate) fn run_plain_with_input_and_modal_state(
                             sid = session_id;
                             println!("Resumed session {sid} from persisted state.");
                             println!("{}", public_output(&disposition));
+                            print_posture(&sid);
                         }
                         Ok(ChatSessionAction::Unchanged) => {
                             println!("Session {sid} is already active.")

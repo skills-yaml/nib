@@ -869,7 +869,9 @@ next-turn queue rule; `/help` remains available for immediate command discovery.
   mid-response, and plans of other runs (for example a side question that failed) are
   kept. `/continue` on a cleared plan explains that it was cleared.
 - `/new` and `/clear` start a fresh session; `/resume` and `/session` open
-  preview-and-confirm resume.
+  preview-and-confirm resume. Fresh sessions use the configured permission mode and
+  sandbox level, not the flags nib was started with. Plain mode shows the active
+  permissions after every session change.
 - `/fork` copies the current transcript into a new session; `/rename <name>` sets a
   display name. The first user message also names an unnamed session; `/rename`
   is not overwritten.
@@ -1422,9 +1424,12 @@ or `nib run`, or use `/sandbox` in an interactive session.
   without network. File edits, commits and pushes are refused. Without `bwrap`
   (macOS, Windows), only commands classified read-only run.
 - `full-access`: commands run directly on your machine with network. Choose it
-  only when you trust the task; the footer shows `FULL ACCESS (no sandbox)`.
+  only when you trust the task; the footer shows `FULL ACCESS`.
   Set it in `~/.nib/config.toml` or your settings for the project (a project's
   own `.nib/config.toml` cannot set the sandbox level). Trust checks still apply.
+  Interactive `--sandbox full-access` and `/sandbox full-access` also require a
+  trusted project; `nib run --sandbox full-access` is an explicit choice for that
+  one run and does not.
   Configured `full-access` and allow rules shipped with the project take effect
   only after you trust the project with `/permissions trust`. If project-pinned
   `nib-sandbox:` or `nib-boundary:` directives, `execution.provider = "bwrap"`,
@@ -1434,6 +1439,9 @@ or `nib run`, or use `/sandbox` in an interactive session.
 `/status`, `/permissions`, and `nib doctor` show the level and whether this
 machine can enforce it. The footer shows it next to the mode when you choose
 `read-only` or `full-access`.
+
+Subagents use the configured sandbox level and permission mode, not the ones chosen
+for the session.
 
 When the sandbox blocks a command (a read-only file system, or no network),
 nib asks whether to retry it outside the sandbox, showing the output line that

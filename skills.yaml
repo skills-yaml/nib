@@ -1,5 +1,5 @@
 name: nib
-version: 0.8.0
+version: 0.8.1
 registries:
   default: git@github.com:skills-yaml/registry.git
 agents:

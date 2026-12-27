@@ -287,6 +287,22 @@ impl ProfileRegistry {
         Ok(registry)
     }
 
+    /// The folder a run started in `base` works in. Unlike [`Self::load`],
+    /// this never migrates state.
+    pub(crate) fn execution_root(
+        base: &Path,
+        config: &ProfilesConfig,
+    ) -> Result<PathBuf, ProfileError> {
+        if config.active.is_empty() {
+            return Ok(base.to_path_buf());
+        }
+        let registry = Self::resolve(base, config, None)?;
+        let profile = registry
+            .for_workspace(base)
+            .unwrap_or_else(|| registry.default_profile());
+        Ok(profile.root_path().to_path_buf())
+    }
+
     /// Where the project state of every profile root resolves now.
     fn state_locations(&self) -> Vec<PathBuf> {
         self.profiles

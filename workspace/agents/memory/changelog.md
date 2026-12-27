@@ -1051,3 +1051,33 @@ prompt-caching (FT-022), skills-mcp (T083, T093), and tools-sandbox (T080).
 Acceptance criteria, spec headers, status catalog rows, release reservations, and
 memory references are fully reconciled. T023 remains active in development.
 
+## 2026-12-27 - T094: startup permission flags and session sandbox
+
+- Type: decision
+- Source: T094
+- Confidence: high
+- Review: independent exact-candidate review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` the permission and sandbox flags shared by `nib`,
+`nib chat`, `nib tui` and `nib run`, sandbox precedence, the trust and pin rules
+for `full-access`, and the `/permissions` (project default) and `/mode` (session)
+split. It supersedes only the `nib run`-only flag scope in the T080 phase 6
+decision. T094 stays in `test`; main delivery is pending.
+
+## 2026-12-27 - T098: displayed posture follows the profile root
+
+- Type: decision
+- Source: T098
+- Confidence: high
+- Review: independent exact-candidate review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` that displayed posture describes the profile root, that
+`/sandbox full-access` checks both the launch folder and the profile root, and that
+plain mode prints the posture after every session change. It clarifies the T094
+decision of the same date. T098 is in `development`.

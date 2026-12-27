@@ -1009,3 +1009,44 @@ selected claude-opus-5; a later canary uses the independently configured default
 The proposed USD 2 combined ceiling is not spending approval. Protected configuration,
 account hard caps and explicit user spending authority remain prerequisites. This
 qualification-only slice changes no shipped adapter and establishes no live pass.
+
+## 2026-12-27 - T094: startup permission flags and session sandbox
+
+- Type: decision
+- Source: T094
+- Confidence: high
+- Review: independent exact-candidate review before delivery
+- Supersedes: only the `nib run`-only scope of `--permission-mode` and `--sandbox` in 2026-10-15 - T080 phase 6
+
+Content:
+
+`nib`, `nib chat`, `nib tui` and `nib run` share `--permission-mode`, `--sandbox`
+and `--dangerously-skip-permissions` (which means `auto` and conflicts with
+`--permission-mode`). Defaults stay `ask` and `workspace-write`. Interactive
+flags are saved on the session; `nib run` flags apply to that run only.
+Sandbox precedence is flag, then `Session.sandbox`, then configuration.
+Interactive and saved `full-access` require project trust; `nib run --sandbox
+full-access` is an explicit per-run choice and does not. Project pins refuse
+every `--sandbox full-access` and `/sandbox full-access` request, and hold a
+saved or configured `full-access` at `workspace-write`. Deny rules win over
+`auto`. Forks drop `auto` and `full-access`.
+`/permissions <mode>` saves the project's default mode; `/mode` and `/sandbox`
+change the session. `/permissions smart` means `accept-edits`, but an existing
+`approvals.mode = "smart"` still behaves like `ask`.
+
+## 2026-12-27 - T098: displayed posture follows the profile root
+
+- Type: decision
+- Source: T098
+- Confidence: high
+- Review: independent exact-candidate review before delivery
+- Supersedes: none; clarifies 2026-12-27 - T094
+
+Content:
+
+Displayed permission posture describes the folder the run works in, which is the
+profile root. `/sandbox full-access` and the interactive startup flag need both the
+launch folder and the profile root to be trusted and unpinned. A saved or configured
+`full-access` is held by the pins of the profile root. Plain mode prints the posture
+after every session change. `/new` and `/clear` start from configured defaults, and
+subagents do not inherit the session's mode or sandbox.
