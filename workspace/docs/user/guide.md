@@ -136,9 +136,18 @@ When this version loads a project that still has them, nib moves the state to
   the project and nib says so;
 - the move is recorded in `~/.nib/projects/<project-key>/state.toml` before each
   step, and an interrupted move finishes on the next start. While another nib still
-  uses the old or new folder, nib does not start in that project and says what to
-  close; a session that crashed counts as running for two minutes. `nib doctor` keeps
-  working. On Windows, also close any program that still has the old files open;
+  uses the old folder, or a new folder that nib has to replace, nib does not start in
+  that project and says what to close; a session that crashed counts as running for two
+  minutes. `nib doctor` keeps working. On Windows, also close any program that still has
+  the old files open;
+- before you upgrade from an older version, let its background tasks and timers finish.
+  nib cannot detect a background worker or waiting timer that keeps running after its
+  session has ended;
+- do not run nib in the same project from several containers, or from a container and
+  the host, during the upgrade: they may not see each other's processes;
+- project memory from before profiles is copied into the default profile the first time
+  you open the project itself. nib never combines it with memory the profile already
+  has. If no profile took it, `nib doctor` names the file and the steps to use it;
 - versions 0.6.0 to 0.8.1 could leave background tasks, timers, managed skills or
   profile memory in `.nib/profiles/<id>/` after an interrupted move. nib moves them
   now if the new copy holds nothing of yours, and keeps that copy in

@@ -1095,8 +1095,10 @@ Content:
 Recorded in `decisions.md` that an unfinished state move finishes before anything
 else uses the state or stops nib with the reason, which leases and process records
 count, which destinations give way and where they are kept, that copies with user
-content are never merged, that the "state moved" marker is written first, and how
-open entries postpone the move on Windows. T099 is in `development`.
+content are never merged, that the "state moved" marker is written first, how open
+entries postpone the move on Windows, and that project memory from before profiles is
+copied only by a folder's first profile migration and never replaces a profile's
+memory. T099 is in `development`.
 
 ## 2026-12-27 - T100: one home folder lookup
 

@@ -1070,7 +1070,9 @@ files, nib's own maintenance schedule and audit, or an unchanged copy of the old
 project memory; it is kept in `replaced-<time>`. Two copies with user content are
 never merged; `nib doctor` names them and the steps. The "state moved" marker is
 written first. On Windows a new move waits while its entries are open elsewhere,
-and an unfinished one asks the user to close them.
+and an unfinished one asks the user to close them. Project memory from before
+profiles is copied only by the first profile migration of a folder, from `.nib` or
+from its moved place in the state directory. It never replaces memory a profile has.
 
 ## 2026-12-27 - T100: one home folder lookup
 

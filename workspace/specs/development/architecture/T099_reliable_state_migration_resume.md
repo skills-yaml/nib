@@ -47,13 +47,15 @@ prevented, and affected projects are repaired when that is unambiguous.
 | AC-5 | On Windows, an unfinished move with an open entry reports what to close, and finishes afterwards. | Windows-only test. |
 | AC-6 | No step deletes user content or follows links. | Tests and independent review. |
 | AC-7 | The user guide describes this, and the full gates pass, including Windows before main delivery. | `task docs:check`, `task verify` and hosted CI. |
-| AC-8 | While another nib uses either folder, an unfinished move stops nib with the reason and changes nothing. Entries of processes that have ended do not block it, and `nib doctor` still reports. | Lease, process record and heartbeat tests; doctor command test. |
+| AC-8 | While another nib uses the old folder, or a new folder that has to be replaced, an unfinished move stops nib with the reason and changes nothing. Entries of processes that have ended do not block it, and `nib doctor` still reports. | Lease, process record and heartbeat tests; doctor command test. |
 | AC-9 | An unfinished move in one profile root does not change how another root is migrated. | Test with two profile roots. |
+| AC-10 | Project memory from before profiles reaches the default profile when the folder is first opened directly, even if it was moved earlier as another project's profile root. It never replaces memory the profile has and is not given to a later default profile. | Tests with a second profile root and with a changed default. |
 
 ## Affected Areas
 
 `src/state_migration.rs`, `src/state_migration_liveness.rs`,
 `src/state_migration_sessions.rs`, `src/state_relink.rs`, `src/profile/mod.rs`,
+`src/profile/migration.rs`,
 `src/session/presence.rs`, `src/daemons/cron.rs`, `src/daemons/task.rs`, `src/doctor.rs`,
 their tests, `src/store_relocation_tests.rs`, `tests/doctor_cli.rs`,
 `workspace/docs/user/guide.md`, and version files.
@@ -79,7 +81,8 @@ their tests, `src/store_relocation_tests.rs`, `tests/doctor_cli.rs`,
 ## Risks and Compatibility
 
 - A recovered timer that is overdue may run once.
-- nib refuses to start in a project with an unfinished move while another nib runs there.
+- nib refuses to start in a project with an unfinished move while another nib uses the
+  old folder, or a new folder that has to be replaced.
 - On Windows, state stays in the project for longer while another program has it open.
 - Versions 0.6.0 to 0.8.1 can read the result; the record format is unchanged.
 - Rollback: revert the change. Moved state stays valid.
@@ -104,8 +107,11 @@ Rationale: The resume order and the rules for which copy gives way are recorded 
   skill were not moved, and the profile memory held the older project memory. It passes
   with the fix, as do tests that interrupt the move before the first rename and after
   each of its 18 renames, and interrupt the resumed run again.
-- **2026-12-27:** The Windows-only check for open files and its test are not compiled or
-  run yet; AC-4, AC-5 and the Windows part of AC-7 stay open until hosted Windows CI.
+- **2026-12-27:** Windows run 52180712276, a diagnostic run with an edited workflow on the
+  earlier version e02a61b, compiled the Windows-only code of that version, and its
+  "affected tests" job passed. It is not gate evidence. Full CI of 1c57bef is run
+  52189051876; result: pending. AC-4, AC-5 and the Windows part of AC-7 stay open until a
+  full Windows run of the final candidate passes.
 - **2026-12-27:** Independent data-integrity review requested changes. It reproduced two
   cases that left data unused: nib started on partly moved state while the move had to
   wait, and an unfinished move in one profile root skipped the older profile migration of
@@ -116,7 +122,16 @@ Rationale: The resume order and the rules for which copy gives way are recorded 
   writes only `cron.json` and `audit.jsonl` with content to the new `daemons` folder.
   Other tests kill a real process at each of 95 steps of a first move and 100 steps of a
   replacement; the next start completes every one.
-- Known limits: two copies that both hold user content are not merged. The project memory
-  from before profiles of a folder that was first loaded only as another project's profile
-  root moves to the user home but is not copied into a profile. An older nib process that
-  starts between the check and the first rename can still use the old folder.
+- **2026-12-27:** A second independent data-integrity review confirmed these fixes and
+  reproduced one more case: project memory from before profiles stayed unused, without a
+  report, when the folder was first loaded as another project's profile root. The tests for
+  this case, for a stop between the copy and its marker, and for the doctor report failed
+  before the fix and pass with it. The tests that a later default profile gets no older
+  memory and that a profile keeps its own memory passed before and after.
+- Known limits: two copies that both hold user content are not merged. An older nib process
+  that starts between the check and the first rename can still use the old folder. A
+  detached background worker or sleeping timer of an older nib is not detected. nib
+  processes in containers with separate process IDs that share a project may not see each
+  other's supervised commands. Older project memory of a folder that was the default
+  profile root of another project is not copied; `nib doctor` names it, unless the other
+  project's own older memory was copied into that profile.
