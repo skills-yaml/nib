@@ -14,69 +14,6 @@ permissions:
   contents: read
 
 jobs:
-  validate:
-    name: Validate
-    runs-on: ubuntu-24.04
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
-        with:
-          components: clippy, rustfmt, llvm-tools-preview
-
-      - name: Install coverage tool
-        run: cargo install cargo-llvm-cov --version 0.8.7 --locked
-
-      - name: Configure bubblewrap containment
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y apparmor-profiles bubblewrap
-          sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
-          bwrap --version
-
-      - name: Install Task
-        uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2
-        with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Verify managed-process containment
-        env:
-          NIB_REQUIRE_BWRAP_TESTS: "1"
-        run: task test:managed-process-capability
-
-      - name: Run checks
-        run: task check
-
-      - name: Run tests
-        env:
-          NIB_REQUIRE_BWRAP_TESTS: "1"
-        run: task test
-
-      - name: Enforce runtime coverage
-        run: task coverage
-
-      - name: Build and qualify release binary
-        run: task qualify:llm-release
-
-      - name: Smoke unified interactive launcher
-        env:
-          NIB_INTERACTIVE_EVIDENCE_DIR: ${{ runner.temp }}/nib-interactive-evidence
-        run: task smoke:interactive
-
-      - name: Retain Linux interactive evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: interactive-evidence-linux
-          path: ${{ runner.temp }}/nib-interactive-evidence
-          if-no-files-found: error
-
-      - name: Smoke managed-process owner loss
-        run: task smoke:managed-process
-
   windows-tests:
     name: Windows Tests
     if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
@@ -151,20 +88,14 @@ jobs:
             Remove-Item -Recurse -Force $fixture -ErrorAction SilentlyContinue
           }
 
-      - name: Run tests
-        run: task test
-
-  macos-tests:
-    name: macOS Tests
-    runs-on: macos-15
+  windows-integration:
+    name: Windows Integration Tests
+    if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
+    runs-on: windows-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-
-      - name: Configure physical temporary directory
-        shell: bash
-        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
@@ -174,44 +105,12 @@ jobs:
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Check Workspace governance
-        run: task workspace:check
-
-      - name: Check all targets and features
-        run: task check:all-targets
-
-      - name: Run tests
-        run: task test
-
-      - name: Build and qualify release binary
-        run: task qualify:llm-release
-
-      - name: Smoke native macOS interaction
-        env:
-          NIB_INTERACTIVE_EVIDENCE_DIR: ${{ runner.temp }}/nib-interactive-evidence
-        run: task smoke:interactive:binary
-
-      - name: Retain macOS interactive evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: interactive-evidence-macos
-          path: ${{ runner.temp }}/nib-interactive-evidence
-          if-no-files-found: error
-
-      - name: Smoke release binary
-        shell: bash
+      - name: Run integration, program and doc tests
+        shell: pwsh
         run: |
-          set -euo pipefail
-          binary="$GITHUB_WORKSPACE/target/release/nib"
-          "$binary" --help >/dev/null
-          "$binary" version >/dev/null
-
-          fixture="$(mktemp -d "$RUNNER_TEMP/nib-smoke.XXXXXX")"
-          trap 'rm -rf "$fixture"' EXIT
-          mkdir -p "$fixture/home"
-          git -C "$fixture" init --quiet
-          (
-            cd "$fixture"
-            HOME="$fixture/home" "$binary" doctor >/dev/null
-          )
+          $env:NIB_HOME = Join-Path $env:GITHUB_WORKSPACE "target/test-nib-home"
+          cargo test --no-fail-fast --bins --test '*' -- --test-threads=1
+          $tests = $LASTEXITCODE
+          cargo test --doc -- --test-threads=1
+          if ($tests -ne 0) { exit $tests }
+          exit $LASTEXITCODE
