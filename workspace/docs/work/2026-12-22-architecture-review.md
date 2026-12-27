@@ -1,6 +1,6 @@
 # nib architecture review
 
-22 December 2026 · nib 0.7.3 · revision `643a9b6`
+22 December 2026, refreshed 27 December 2026 · nib 0.8.0 · revision `a7157c7`
 
 **First priorities** are to correct the promise of worktree isolation and test
 whether users can inspect a full command before approving it in a small terminal.
@@ -15,7 +15,7 @@ retirements were approved by this review.
 
 ### High priority — editing the current checkout
 
-The [README](../../../README.md#L132) says mutations stay on a session branch
+The [README](../../../README.md#L145) says mutations stay on a session branch
 until merge. The [configuration default](../../../src/config/split_00.rs#L191)
 is `in_place`. For a new ordinary session without a worktree requirement,
 [workspace selection](../../../src/tools/workspace.rs#L33) chooses the current
@@ -24,7 +24,7 @@ their own uncommitted changes.
 
 Update the quick start to show `nib run --worktree` for users who want isolation.
 Explain that the worktree starts from the last commit. Point to the
-[user guide](../user/guide.md#L1497) for project requirements, existing sessions
+[user guide](../user/guide.md#L1517) for project requirements, existing sessions
 and landing changes. Keep workspace selection distinct from operating-system
 sandboxing. Check both the default and explicit worktree examples in a temporary
 repository with an uncommitted edit.
@@ -52,13 +52,16 @@ those installations.
 **High priority, static finding.** The [command card](../../../src/interaction_card.rs#L245)
 places the command above the choices. The [renderer](../../../src/tui/overlay.rs#L657)
 keeps the last rows when height runs out and renders lines without wrapping.
+A summary above the card repeats the command, but
+[limits it to 120 bytes](../../../src/tools/executor/split_02.rs#L66).
 The [command key handler](../../../src/tui/input.rs#L668) handles selection
 and confirmation separately from the generic approval details view. The
-[initial command selection](../../../src/tui/state.rs#L874) is the first choice,
+[initial command selection](../../../src/tui/state.rs#L895) is the first choice,
 which grants approval.
 
-A small terminal could leave confirmation available while hiding part of the
-command. The review did not reproduce this interactively. The existing
+A small terminal, or a command wider than the card, could leave confirmation
+available while hiding part of the command. The review did not reproduce this
+interactively. The existing
 [details scrolling test](../../../src/tui/tests/session.rs#L612) uses
 `apply_patch`, so it does not settle the command-specific case.
 
@@ -78,7 +81,7 @@ wrapping and scrolling or require expansion before confirmation.
 | Reconciliation setting | [Validation](../../../src/config/split_00.rs#L1133) rejects false. Users have only one valid value. | Explain reconciliation as mandatory. Consider omitting the key from examples while preserving validation of existing configuration. |
 | Legacy plan approval | [Normal flow tests](../../../src/agent/loop/part_c.rs#L473) expect no plan approval prompt. [T047](../../specs/done/interactive/T047_user_interaction_harmonization.md#L306) preserves legacy prompts. | Inventory adapter callers and consolidate handling only if compatibility tests still pass. |
 
-Cargo also flagged two [production dependencies](../../../Cargo.toml#L24).
+Two [production dependencies](../../../Cargo.toml#L25) also need checking.
 No Rust import of `colored` was found. The `futures` crate appears in
 [live test support](../../../tests/llm_live_support/scenario.rs#L10), while
 [runtime code](../../../src/llm/mod.rs#L4) imports `futures_util`. Check removal
@@ -90,7 +93,7 @@ about adoption, maintenance cost and support commitments.
 
 ## Module boundaries and cleanup sequence
 
-The reviewed Rust source tree totals about 216,000 lines including embedded
+The reviewed Rust source tree totals about 217,000 lines including embedded
 tests. File size alone does not establish unnecessary complexity. The practical
 problem is finding which code owns a decision. For example, the 2,386-line
 [executor split](../../../src/tools/executor/split_01.rs) spans policy hooks,
