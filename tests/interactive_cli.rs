@@ -150,6 +150,104 @@ fn redirected_plain_applies_and_preserves_startup_posture() {
 }
 
 #[test]
+fn redirected_plain_shows_posture_after_every_session_change() {
+    let home = tempdir().expect("isolated NIB_HOME");
+    let project = configured_project();
+    let store = configure_fixture_session_store(project.path());
+    let run = |args: &[&str], input: &str| {
+        let output = run_piped(
+            nib_command(project.path())
+                .env("NIB_HOME", home.path())
+                .args(args),
+            input.as_bytes(),
+        );
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).expect("UTF-8 stdout")
+    };
+    // What plain mode prints once the session has changed, so the posture
+    // shown at startup cannot satisfy an assertion.
+    let after = |stdout: &str, marker: &str| {
+        stdout
+            .split_once(marker)
+            .unwrap_or_else(|| panic!("missing {marker:?} in {stdout}"))
+            .1
+            .to_string()
+    };
+
+    run(&["chat"], "/permissions trust\n/quit\n");
+    let earlier = store.list_result().expect("sessions");
+    run(
+        &[
+            "chat",
+            "--dangerously-skip-permissions",
+            "--sandbox",
+            "full-access",
+        ],
+        "/quit\n",
+    );
+    let id = store
+        .list_result()
+        .expect("sessions")
+        .into_iter()
+        .find(|id| !earlier.contains(id))
+        .expect("full-access session");
+
+    for command in ["/session", "/resume"] {
+        let stdout = run(&["chat"], &format!("{command}\n{id}\ny\n/quit\n"));
+        let tail = after(
+            &stdout,
+            &format!("Resumed session {id} from persisted state."),
+        );
+        for expected in [
+            "approval behavior: auto",
+            "WARNING: Approval prompts skipped",
+            "FULL ACCESS (no sandbox)",
+            "WARNING: Commands run on this machine without a sandbox",
+        ] {
+            assert!(
+                tail.contains(expected),
+                "{command}: missing {expected:?} in {tail}"
+            );
+        }
+    }
+
+    // A fresh session uses the configured mode and level, not the flags.
+    run(&["chat"], "/permissions auto\n/quit\n");
+    let restricted = [
+        "chat",
+        "--permission-mode",
+        "plan",
+        "--sandbox",
+        "read-only",
+    ];
+    for command in ["/new", "/clear"] {
+        let stdout = run(&restricted, &format!("{command}\n/quit\n"));
+        let tail = after(&stdout, "Started fresh session");
+        for expected in [
+            "approval behavior: auto",
+            "WARNING: Approval prompts skipped",
+            "sandbox level: workspace-write",
+        ] {
+            assert!(
+                tail.contains(expected),
+                "{command}: missing {expected:?} in {tail}"
+            );
+        }
+        assert!(!tail.contains("without a sandbox"), "{command}: {tail}");
+    }
+
+    let stdout = run(&restricted, "/fork\n/quit\n");
+    let tail = after(&stdout, "Forked session");
+    for expected in ["approval behavior: plan", "sandbox level: read-only"] {
+        assert!(
+            tail.contains(expected),
+            "/fork: missing {expected:?} in {tail}"
+        );
+    }
+    assert!(!tail.contains("Approval prompts skipped"), "{tail}");
+}
+
+#[test]
 fn redirected_plain_refuses_untrusted_full_access_before_session_creation() {
     let project = configured_project();
     let output = run_with_input(

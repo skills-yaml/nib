@@ -480,12 +480,94 @@ fn sandbox_changes_are_session_local_and_require_idle_trust_and_an_unpinned_boun
     std::fs::remove_file(root.join("AGENTS.md")).unwrap();
     assert!(run("/sandbox full-access").unwrap().contains("FULL ACCESS"));
     assert_eq!(saved().sandbox.as_deref(), Some("full-access"));
-    assert!(run("/status").unwrap().contains("FULL ACCESS"));
-    assert!(run("/permissions").unwrap().contains("FULL ACCESS"));
+    let warning = "WARNING: Commands run on this machine without a sandbox";
+    for command in ["/status", "/permissions"] {
+        let output = run(command).unwrap();
+        assert!(output.contains("approval behavior: ask"), "{output}");
+        assert!(output.contains("FULL ACCESS"), "{output}");
+        assert!(output.contains(warning), "{output}");
+    }
     assert!(run("/sandbox default")
         .unwrap()
         .contains("configured default"));
     assert!(saved().sandbox.is_none());
+    for command in ["/status", "/permissions"] {
+        let output = run(command).unwrap();
+        assert!(!output.contains(warning), "{output}");
+    }
+}
+
+#[test]
+fn status_and_sandbox_use_the_profile_root() {
+    use crate::tools::permission_rules::set_project_trust;
+
+    let _home = crate::paths::TestNibHome::isolated();
+    let project = tempdir().unwrap();
+    let root = project.path();
+    let nested = root.join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    let mut config = NibConfig::default();
+    config.profiles.active.push(crate::config::ProfileConfig {
+        id: "default".into(),
+        root: "nested".into(),
+        ..Default::default()
+    });
+    save_nib_config_full(root, &mut config).unwrap();
+    let store = SessionStore::for_project(root).unwrap();
+    let session = store.try_create_session().unwrap();
+    let run = |command: &str| permission_command_output(command, root, &store, &session.id);
+    let footer = || {
+        let saved = store.load(&session.id).unwrap();
+        format_tui_interaction_chrome(root, Some(&saved), &session.id)
+            .unwrap()
+            .sandbox
+    };
+    set_project_trust(root, true).unwrap();
+    set_project_trust(&nested, true).unwrap();
+    run("/sandbox full-access").unwrap();
+
+    // A pin in the launch folder does not hold a run in the profile root, but
+    // it still refuses a new request.
+    let pin = "nib-sandbox: require-bwrap\n";
+    std::fs::write(root.join("AGENTS.md"), pin).unwrap();
+    for command in ["/status", "/permissions", "/sandbox"] {
+        let output = run(command).unwrap();
+        assert!(output.contains("FULL ACCESS"), "{command}: {output}");
+    }
+    assert!(footer().contains("FULL ACCESS"));
+    assert!(run("/sandbox full-access")
+        .unwrap_err()
+        .contains("project instructions tighten the sandbox"));
+
+    std::fs::remove_file(root.join("AGENTS.md")).unwrap();
+    std::fs::write(nested.join("AGENTS.md"), pin).unwrap();
+    for command in ["/status", "/permissions", "/sandbox"] {
+        let output = run(command).unwrap();
+        assert!(!output.contains("FULL ACCESS"), "{command}: {output}");
+    }
+    assert!(!footer().contains("FULL ACCESS"));
+    assert!(run("/sandbox full-access")
+        .unwrap_err()
+        .contains("project instructions tighten the sandbox"));
+
+    std::fs::remove_file(nested.join("AGENTS.md")).unwrap();
+    set_project_trust(&nested, false).unwrap();
+    assert!(run("/sandbox")
+        .unwrap()
+        .contains("Project trust: untrusted"));
+    assert!(run("/status").unwrap().contains("requires project trust"));
+    assert!(run("/sandbox full-access")
+        .unwrap_err()
+        .contains("requires a trusted project"));
+
+    set_project_trust(&nested, true).unwrap();
+    assert!(run("/sandbox full-access").unwrap().contains("FULL ACCESS"));
+    std::fs::remove_dir_all(&nested).unwrap();
+    assert!(run("/status")
+        .unwrap()
+        .contains("Sandbox refused: the profile configuration is invalid"));
+    assert!(footer().starts_with("Sandbox refused"));
+    assert!(run("/sandbox full-access").is_err());
 }
 
 #[test]

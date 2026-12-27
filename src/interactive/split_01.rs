@@ -1709,6 +1709,8 @@ pub(crate) fn instruction_posture_label(posture: &EffectiveExecutionPosture) -> 
     }
 }
 
+/// The posture of the next run in this session, which works in the profile
+/// root rather than the folder nib was started in.
 pub(crate) fn session_execution_posture(
     project_root: &Path,
     config: &crate::config::NibConfig,
@@ -1717,12 +1719,16 @@ pub(crate) fn session_execution_posture(
     use crate::sandbox::SandboxLevel;
     use crate::tools::executor::{permission_mode_from_name, permission_mode_label};
 
+    let execution_root =
+        crate::profile::ProfileRegistry::execution_root(project_root, &config.profiles).map_err(
+            |_| "Sandbox refused: the profile configuration is invalid. Run nib doctor.",
+        )?;
     let mut execution = config.execution.clone();
     if let Some(saved) = session.and_then(|session| session.sandbox.as_deref()) {
         let level = SandboxLevel::parse(saved)
             .ok_or("Sandbox refused: invalid saved level. Use /sandbox default.")?;
         if level == SandboxLevel::FullAccess
-            && !crate::tools::permission_rules::project_trusted(project_root)
+            && !crate::tools::permission_rules::project_trusted(&execution_root)
         {
             return Err(
                 "Sandbox refused: full-access requires project trust. Use /sandbox default.",
@@ -1739,7 +1745,7 @@ pub(crate) fn session_execution_posture(
         approvals.mode = permission_mode_label(mode).to_string();
     }
     Ok(ToolExecutor::effective_execution_posture(
-        project_root,
+        &execution_root,
         execution,
         &approvals,
     ))
@@ -1756,11 +1762,15 @@ pub(crate) fn format_effective_execution_posture(
         Ok(posture) => posture,
         Err(refusal) => return format!("Configured approval preset: {preset}\n{refusal}"),
     };
-    let warning = if posture.effective_approval_mode == "auto" {
-        "\nWARNING: Approval prompts skipped for actions allowed by the sandbox and rules."
-    } else {
-        ""
-    };
+    let mut warning = String::new();
+    if posture.effective_approval_mode == "auto" {
+        warning.push_str(
+            "\nWARNING: Approval prompts skipped for actions allowed by the sandbox and rules.",
+        );
+    }
+    if posture.sandbox == crate::sandbox::SandboxLevel::FullAccess {
+        warning.push_str("\nWARNING: Commands run on this machine without a sandbox.");
+    }
     format!(
         "Configured approval preset: {preset}\nEffective execution posture:\n  approval behavior: {}\n  provider: {}\n  profile: {}\n  network: {}\n  sandbox level: {}\n  mutation plan gate: {}\n  mutation managed-owned-worktree gate: {}\n  platform sandbox: {}\n  instruction boundary: {}\nPer-action AGENTS.md, skill, tool policy, worktree, and platform controls may only tighten this posture; the configured preset never overrides them.{warning}",
         posture.effective_approval_mode,

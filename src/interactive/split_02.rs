@@ -797,15 +797,25 @@ pub(crate) fn cycle_session_permission_mode(
     Ok(next)
 }
 
+/// What refuses `full-access` in the launch folder or in the folder runs work
+/// in. A profile that cannot be resolved counts as a pin.
 fn sandbox_boundary_pin(
     project_root: &Path,
     config: &crate::config::NibConfig,
 ) -> Option<&'static str> {
+    let Ok(execution_root) =
+        crate::profile::ProfileRegistry::execution_root(project_root, &config.profiles)
+    else {
+        return Some("the profile configuration is invalid");
+    };
+    folder_sandbox_pin(project_root, config).or_else(|| folder_sandbox_pin(&execution_root, config))
+}
+
+fn folder_sandbox_pin(root: &Path, config: &crate::config::NibConfig) -> Option<&'static str> {
     let mut execution = config.execution.clone();
     execution.sandbox = SandboxLevel::FullAccess.as_str().to_string();
     execution.sandbox_explicit = true;
-    let candidate =
-        ToolExecutor::effective_execution_posture(project_root, execution, &config.approvals);
+    let candidate = ToolExecutor::effective_execution_posture(root, execution, &config.approvals);
     (candidate.sandbox != SandboxLevel::FullAccess).then(|| {
         candidate
             .sandbox_note
@@ -831,6 +841,11 @@ fn session_sandbox_command(
 ) -> Result<String, String> {
     use crate::tools::permission_rules::project_trusted;
 
+    // An unresolvable profile is reported as a pin instead.
+    let profile_root_trusted = |config: &crate::config::NibConfig| {
+        crate::profile::ProfileRegistry::execution_root(project_root, &config.profiles)
+            .map_or(true, |root| project_trusted(&root))
+    };
     let level = match selection.map(str::to_ascii_lowercase).as_deref() {
         None | Some("default") => None,
         Some(value) => Some(
@@ -844,14 +859,20 @@ fn session_sandbox_command(
             .try_acquire_run_lease(session_id)
             .map_err(|error| error.to_string())?;
         if level == Some(SandboxLevel::FullAccess) {
+            let config = load_nib_config_full(project_root)
+                .map_err(|error| bounded_status_value(&error.to_string()))?;
             if !project_trusted(project_root) {
                 return Err(
                     "Sandbox full-access requires a trusted project (/permissions trust)."
                         .to_string(),
                 );
             }
-            let config = load_nib_config_full(project_root)
-                .map_err(|error| bounded_status_value(&error.to_string()))?;
+            if !profile_root_trusted(&config) {
+                return Err(
+                    "Sandbox full-access requires a trusted project, and the profile root is not trusted (run /permissions trust from nib started in that folder)."
+                        .to_string(),
+                );
+            }
             if let Some(reason) = sandbox_boundary_pin(project_root, &config) {
                 return Err(format!("Sandbox full-access refused: {reason}."));
             }
@@ -880,7 +901,7 @@ fn session_sandbox_command(
         Ok(posture) => format!("Sandbox: {} ({source})", sandbox_level_label(&posture)),
         Err(refusal) => format!("{refusal} Source: {source}."),
     };
-    let trust = if project_trusted(project_root) {
+    let trust = if project_trusted(project_root) && profile_root_trusted(&config) {
         "trusted"
     } else {
         "untrusted"
