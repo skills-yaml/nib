@@ -1422,7 +1422,7 @@ or `nib run`, or use `/sandbox` in an interactive session.
   without network. File edits, commits and pushes are refused. Without `bwrap`
   (macOS, Windows), only commands classified read-only run.
 - `full-access`: commands run directly on your machine with network. Choose it
-  only when you trust the task; the footer shows `FULL ACCESS (no sandbox)`.
+  only when you trust the task; the footer shows `FULL ACCESS`.
   Set it in `~/.nib/config.toml` or your settings for the project (a project's
   own `.nib/config.toml` cannot set the sandbox level). Trust checks still apply.
   Interactive `--sandbox full-access` and `/sandbox full-access` also require a
