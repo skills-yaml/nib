@@ -150,6 +150,7 @@ cython_debug/
 /.agents/skills/
 /.claude/skills/
 /.cursor/skills/
+/.github/skills/
 /.grok/skills/
 
 # Node / frontend
