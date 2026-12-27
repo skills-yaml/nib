@@ -382,14 +382,14 @@ fn run_doctor_inner(project: &Path, fix: bool, confirm_no_legacy_processes: bool
         }
         Err(error) => {
             println!("FAILED ({error})");
-            print_layout(project, &nib_cfg);
+            print_layout(project, &nib_cfg, None);
             println!("==========");
             println!("Doctor summary: Some checks FAILED.");
             return false;
         }
     };
 
-    print_layout(project, &nib_cfg);
+    print_layout(project, &nib_cfg, Some(&profile_registry));
 
     // 5. Skills Discoverability
     print!("Checking Skills discoverability... ");
@@ -570,7 +570,7 @@ fn run_doctor_inner(project: &Path, fix: bool, confirm_no_legacy_processes: bool
 /// Reports where this project's nib files are (T082): the user home, the
 /// session database, the runtime state, older files left in the project and
 /// other states this folder may belong to. Nothing here fails the doctor.
-fn print_layout(project: &Path, config: &NibConfig) {
+fn print_layout(project: &Path, config: &NibConfig, registry: Option<&ProfileRegistry>) {
     print!("Checking nib layout... ");
     let report = match nib::state_migration::relink::layout_report(project) {
         Ok(report) => without_configured_state(report, project, config),
@@ -579,6 +579,7 @@ fn print_layout(project: &Path, config: &NibConfig) {
             return;
         }
     };
+    let older_memory = registry.and_then(|registry| registry.unused_project_memory(project));
     let pending = report.user_home.is_some() && !report.state_in_user_home;
     let interrupted = report.state_status.as_deref() == Some("moving");
     let attention = pending
@@ -586,6 +587,7 @@ fn print_layout(project: &Path, config: &NibConfig) {
         || !report.not_imported.is_empty()
         || !report.unmoved.is_empty()
         || !report.replaced.is_empty()
+        || older_memory.is_some()
         || report.candidates.iter().any(|candidate| {
             matches!(
                 candidate.kind,
@@ -620,6 +622,9 @@ fn print_layout(project: &Path, config: &NibConfig) {
         println!("  Legacy: {line}");
     }
     print_unused_copies(&report);
+    if let Some((older, new)) = &older_memory {
+        print_unused_memory(older, new, &report.state_dir);
+    }
     print_kept_files(&report);
     // States of deleted folders accumulate; name a few of them.
     const MAX_ORPHANED_LINES: usize = 3;
@@ -708,6 +713,19 @@ fn print_unused_copies(report: &nib::state_migration::relink::LayoutReport) {
             "  Kept aside: {} holds data written while nib replaced an unused folder. Move it elsewhere once you have checked it.",
             folder.display()
         );
+    }
+}
+
+/// The project memory from before profiles that no profile uses, and how to use
+/// it. With current memory the steps swap the two, so the text says so.
+fn print_unused_memory(older: &Path, new: &Path, state: &Path) {
+    let (state, has_memory) = (state.display(), std::fs::symlink_metadata(new).is_ok());
+    let (older, new) = (older.display(), new.display());
+    print!("  Not used: {older} holds project memory from before profiles that no profile uses. ");
+    if has_memory {
+        println!("nib uses the current memory in {new} and does not combine the two. To use the older memory instead of the current one: stop nib, move {new} to a folder outside {state}, move {older} to {new}, then start nib again; nib then no longer uses the current memory. To keep the current memory, move only {older} to a folder outside {state}.");
+    } else {
+        println!("To use it: stop nib, move {older} to {new}, then start nib again. If you do not need it, move {older} to a folder outside {state}.");
     }
 }
 

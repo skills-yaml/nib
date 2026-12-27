@@ -397,3 +397,59 @@ fn doctor_and_help_work_while_an_unfinished_state_move_stops_nib() {
         "{report}"
     );
 }
+
+#[test]
+fn doctor_cli_names_older_project_memory_that_no_profile_uses() {
+    let nib_home = tempfile::tempdir().expect("nib home");
+    let home = tempfile::tempdir().expect("home");
+    let project = tempfile::tempdir().expect("project");
+    initialize_git(project.path());
+    let mut config = NibConfig::default();
+    config.skills.enabled = false;
+    save_nib_config_full(project.path(), &mut config).expect("save config");
+    let doctor = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_nib"))
+            .arg("doctor")
+            .current_dir(project.path())
+            .env("HOME", home.path())
+            .env("NIB_HOME", nib_home.path())
+            .env("NIB_NO_UPDATE_CHECK", "1")
+            .output()
+            .expect("run doctor");
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert!(output.status.success(), "{stdout}");
+        stdout
+    };
+    let report = doctor();
+    assert!(report.contains("Checking nib layout... OK"), "{report}");
+    let state = std::fs::read_dir(nib_home.path().join("projects"))
+        .expect("projects")
+        .map(|entry| entry.expect("entry").path())
+        .find(|path| path.join("state.toml").is_file())
+        .expect("state");
+    // Loading a healthy project left a marker that names no copied memory.
+    let older = state.join("memory.json");
+    std::fs::write(&older, "{\"user\":{\"older\":\"memory\"}}").unwrap();
+    let (old, new) = (older.display(), state.join("profiles/default/memory.json"));
+    let folder = state.display();
+
+    let report = doctor();
+    assert!(
+        report.contains("Checking nib layout... WARNING"),
+        "{report}"
+    );
+    let expected = format!(
+        "Not used: {old} holds project memory from before profiles that no profile uses. To use it: stop nib, move {old} to {}, then start nib again. If you do not need it, move {old} to a folder outside {folder}.",
+        new.display()
+    );
+    assert!(report.contains(&expected), "{report}");
+
+    // With current memory the steps swap it, and the text says so.
+    std::fs::write(&new, "{\"user\":{\"own\":\"memory\"}}").unwrap();
+    let report = doctor();
+    let new = new.display();
+    let expected = format!(
+        "Not used: {old} holds project memory from before profiles that no profile uses. nib uses the current memory in {new} and does not combine the two. To use the older memory instead of the current one: stop nib, move {new} to a folder outside {folder}, move {old} to {new}, then start nib again; nib then no longer uses the current memory. To keep the current memory, move only {old} to a folder outside {folder}."
+    );
+    assert!(report.contains(&expected), "{report}");
+}

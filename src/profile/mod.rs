@@ -285,7 +285,11 @@ impl ProfileRegistry {
             registry.migrate_state_roots(&unfinished)?;
             registry = Self::resolve(base, config, None)?;
         }
-        migration::migrate_legacy_state(base, registry.default_profile())?;
+        migration::migrate_legacy_state(
+            base,
+            registry.default_profile(),
+            &registry.profile_state_dirs(),
+        )?;
         let state_before = registry.state_locations();
         if registry.migrate_project_state(base)? || registry.state_locations() != state_before {
             // The default state directories moved with the state, or the
@@ -294,6 +298,18 @@ impl ProfileRegistry {
             return Self::resolve(base, config, None);
         }
         Ok(registry)
+    }
+
+    /// The project memory from before profiles that no profile of `base` took,
+    /// and where the default profile keeps its memory.
+    pub fn unused_project_memory(&self, base: &Path) -> Option<(PathBuf, PathBuf)> {
+        migration::unused_project_memory(base, self.default_profile(), &self.profile_state_dirs())
+    }
+
+    fn profile_state_dirs(&self) -> Vec<PathBuf> {
+        self.all()
+            .map(|profile| profile.state_dir().to_path_buf())
+            .collect()
     }
 
     /// The folder a run started in `base` works in. Unlike [`Self::load`],

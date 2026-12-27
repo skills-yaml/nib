@@ -654,6 +654,265 @@ fn data_written_to_a_replaced_folder_before_a_crash_is_reported() {
     );
 }
 
+const OLDER_MEMORY: &str = "{\"user\":{\"older\":\"memory\"}}";
+const OWN_MEMORY: &str = "{\"user\":{\"own\":\"memory\"}}";
+
+/// A folder from before profiles that holds only project memory.
+fn folder_with_older_memory() -> LegacyProject {
+    let directory = tempfile::tempdir().expect("project");
+    let root = directory.path().canonicalize().expect("canonical project");
+    let project = LegacyProject {
+        _directory: directory,
+        root,
+    };
+    project.write("memory.json", OLDER_MEMORY);
+    project
+}
+
+/// Profiles named by id and root; the first one is the default.
+fn profiles(roots: &[(&str, &Path)]) -> crate::config::ProfilesConfig {
+    crate::config::ProfilesConfig {
+        default: roots[0].0.to_string(),
+        active: roots
+            .iter()
+            .map(|(id, root)| crate::config::ProfileConfig {
+                id: (*id).to_string(),
+                root: root.to_path_buf(),
+                ..Default::default()
+            })
+            .collect(),
+    }
+}
+
+/// Loads `project` as the second profile root of another project.
+fn load_as_second_root(project: &LegacyProject) -> Result<(), String> {
+    let base = tempfile::tempdir().expect("base");
+    let config = profiles(&[("default", Path::new(".")), ("other", &project.root)]);
+    crate::profile::ProfileRegistry::load(base.path(), &config)
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+fn default_memory(project: &LegacyProject) -> PathBuf {
+    project.state().join("profiles/default/memory.json")
+}
+
+fn read_text(path: &Path) -> Option<String> {
+    fs::read_to_string(path).ok()
+}
+
+/// What the default profile's migration marker says about older memory.
+fn memory_copied(project: &LegacyProject) -> bool {
+    let marker = fs::read(project.state().join(PROFILE_MARKER)).expect("marker");
+    let marker: serde_json::Value = serde_json::from_slice(&marker).expect("marker JSON");
+    marker["memory_copied"].as_bool().expect("memory_copied")
+}
+
+/// The older memory `nib doctor` reports for a folder that is opened
+/// directly, and where the default profile keeps its memory.
+fn unused_memory(project: &LegacyProject) -> Option<(PathBuf, PathBuf)> {
+    load_profiles(&project.root)
+        .expect("profiles")
+        .unused_project_memory(&project.root)
+}
+
+/// A folder whose older memory moved with the state while an earlier version
+/// opened it without using that memory.
+fn folder_with_unused_older_memory() -> LegacyProject {
+    let project = folder_with_older_memory();
+    load_as_second_root(&project).expect("second root");
+    project.write_state(
+        PROFILE_MARKER,
+        "{\"version\":1,\"profile_id\":\"default\",\"session_count\":0,\"memory_copied\":false}",
+    );
+    project
+}
+
+impl LegacyProject {
+    fn write_state(&self, relative: &str, content: &str) {
+        let path = self.state().join(relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+}
+
+#[test]
+fn older_memory_moved_as_a_second_root_reaches_the_default_profile() {
+    for interrupted in [true, false] {
+        let _home = TestNibHome::isolated();
+        let project = folder_with_older_memory();
+        if interrupted {
+            STOP_AFTER_RENAMES.set(Some(0));
+        }
+        assert_eq!(load_as_second_root(&project).is_err(), interrupted);
+
+        load_profiles(&project.root).expect("opened directly");
+
+        let context = format!("interrupted: {interrupted}");
+        let memory = read_text(&default_memory(&project));
+        assert_eq!(memory.as_deref(), Some(OLDER_MEMORY), "{context}");
+        assert!(memory_copied(&project), "{context}");
+        // It is a copy: the older file stays.
+        assert_eq!(
+            read_text(&project.state().join("memory.json")).as_deref(),
+            Some(OLDER_MEMORY),
+            "{context}"
+        );
+        assert_eq!(unused_memory(&project), None, "{context}");
+    }
+}
+
+#[test]
+fn a_later_default_profile_does_not_start_with_older_memory() {
+    let _home = TestNibHome::isolated();
+    let project = folder_with_older_memory();
+    load_profiles(&project.root).expect("first default");
+    assert!(memory_copied(&project));
+
+    let config = profiles(&[("second", Path::new("."))]);
+    let registry =
+        crate::profile::ProfileRegistry::load(&project.root, &config).expect("second default");
+
+    assert!(!registry.default_profile().memory_path().exists());
+    assert_eq!(registry.unused_project_memory(&project.root), None);
+}
+
+#[test]
+fn memory_a_profile_already_has_is_kept_beside_the_older_memory() {
+    let _home = TestNibHome::isolated();
+    let project = folder_with_older_memory();
+    load_as_second_root(&project).expect("second root");
+    project.write_state("profiles/default/memory.json", OWN_MEMORY);
+
+    for _ in 0..2 {
+        load_profiles(&project.root).expect("profiles");
+
+        assert_eq!(
+            read_text(&default_memory(&project)).as_deref(),
+            Some(OWN_MEMORY)
+        );
+        assert_eq!(
+            read_text(&project.state().join("memory.json")).as_deref(),
+            Some(OLDER_MEMORY)
+        );
+        assert!(!memory_copied(&project));
+    }
+}
+
+#[test]
+fn a_crash_between_the_memory_copy_and_its_marker_resumes() {
+    let _home = TestNibHome::isolated();
+    let project = folder_with_older_memory();
+    load_as_second_root(&project).expect("second root");
+    project.write_state("profiles/default/memory.json", OLDER_MEMORY);
+
+    load_profiles(&project.root).expect("profiles");
+
+    assert_eq!(
+        read_text(&default_memory(&project)).as_deref(),
+        Some(OLDER_MEMORY)
+    );
+    assert!(memory_copied(&project));
+}
+
+/// Does exactly what `nib doctor` prints, with and without current memory.
+#[test]
+fn older_memory_no_profile_took_is_reported_with_steps_that_work() {
+    for own in [None, Some(OWN_MEMORY)] {
+        let _home = TestNibHome::isolated();
+        let project = folder_with_unused_older_memory();
+        if let Some(own) = own {
+            project.write_state("profiles/default/memory.json", own);
+        }
+
+        let (older, new) = unused_memory(&project).expect("reported");
+
+        assert_eq!(older, project.state().join("memory.json"));
+        assert_eq!(new, default_memory(&project));
+        assert_eq!(read_text(&new).as_deref(), own);
+        let outside = tempfile::tempdir().unwrap();
+        if own.is_some() {
+            fs::rename(&new, outside.path().join("memory.json")).expect("move the current one");
+        }
+        fs::rename(&older, &new).expect("move the older one");
+
+        assert_eq!(unused_memory(&project), None);
+        let registry = load_profiles(&project.root).expect("profiles");
+        let store = registry.default_profile().memory_store();
+        assert_eq!(
+            store.load_result().expect("memory").user.get("older"),
+            Some(&"memory".to_string())
+        );
+        // A later change of the memory does not bring the report back.
+        fs::write(&new, OWN_MEMORY).unwrap();
+        assert_eq!(unused_memory(&project), None);
+    }
+}
+
+#[test]
+fn older_memory_that_is_not_needed_can_be_moved_away() {
+    let _home = TestNibHome::isolated();
+    let project = folder_with_unused_older_memory();
+    project.write_state("profiles/default/memory.json", OWN_MEMORY);
+    let (older, new) = unused_memory(&project).expect("reported");
+
+    let outside = tempfile::tempdir().unwrap();
+    fs::rename(older, outside.path().join("memory.json")).expect("the step");
+
+    assert_eq!(unused_memory(&project), None);
+    assert_eq!(read_text(&new).as_deref(), Some(OWN_MEMORY));
+}
+
+#[test]
+fn older_memory_that_was_copied_or_is_empty_is_not_reported() {
+    let _home = TestNibHome::isolated();
+    let copied = folder_with_older_memory();
+    load_profiles(&copied.root).expect("profiles");
+    fs::write(default_memory(&copied), OWN_MEMORY).unwrap();
+    assert_eq!(unused_memory(&copied), None);
+
+    let empty = folder_with_unused_older_memory();
+    empty.write_state("memory.json", "{}");
+    assert_eq!(unused_memory(&empty), None);
+}
+
+/// The folder was the default profile root of another project, whose own
+/// migration left the marker there. The marker does not name its source, so
+/// the folder's older memory is never copied, and it is reported only when
+/// the other project had no memory to copy.
+#[test]
+fn older_memory_of_another_projects_default_root_is_never_mixed_in() {
+    for other_memory in [None, Some(OWN_MEMORY)] {
+        let _home = TestNibHome::isolated();
+        let project = folder_with_older_memory();
+        let base = tempfile::tempdir().unwrap();
+        if let Some(memory) = other_memory {
+            fs::create_dir_all(base.path().join(".nib")).unwrap();
+            fs::write(base.path().join(".nib/memory.json"), memory).unwrap();
+        }
+        let config = profiles(&[("default", &project.root)]);
+        crate::profile::ProfileRegistry::load(base.path(), &config).expect("other project");
+
+        let reported = unused_memory(&project);
+
+        assert_eq!(
+            read_text(&default_memory(&project)).as_deref(),
+            other_memory
+        );
+        assert_eq!(
+            read_text(&project.state().join("memory.json")).as_deref(),
+            Some(OLDER_MEMORY)
+        );
+        let expected = other_memory.is_none().then(|| {
+            (
+                project.state().join("memory.json"),
+                default_memory(&project),
+            )
+        });
+        assert_eq!(reported, expected);
+    }
+}
+
 /// Where a real process is killed: read by [`kill_point`].
 #[cfg(unix)]
 const KILL_AT: &str = "NIB_UNIT_TEST_KILL_AT";
