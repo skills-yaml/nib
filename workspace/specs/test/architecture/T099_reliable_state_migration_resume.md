@@ -2,7 +2,7 @@
 
 State: test
 Primary Feature: architecture
-Status Rationale: Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to head 1025011 with an identical tree, whose code was independently reviewed at 3cf6037; hosted Linux/macOS CI passed on that head, and CI run 52196160798 passed on Linux, macOS and Windows for the same code; patch 0.8.2 (nib-reliability-fixes) applied once; development publication of 0.8.2 verified at 035377b; one failed Linux test in CI run 52208986079 at 035377b is open for the delivery to main; main delivery remains pending.
+Status Rationale: Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to head 1025011 with an identical tree, whose code was independently reviewed at 3cf6037; hosted Linux/macOS CI passed on that head, and CI run 52196160798 passed on Linux, macOS and Windows for the same code; patch 0.8.2 (nib-reliability-fixes) applied once; development publication of 0.8.2 verified at 035377b; main delivery remains pending and is blocked by one Linux test that failed in CI run 52208986079 at 035377b; T103 fixes its cause, which T099 did not introduce.
 
 ## Problem and Outcome
 
@@ -56,7 +56,9 @@ prevented, and affected projects are repaired when that is unambiguous.
 
 Recorded 2026-12-28 against `3cf6037bb048cdc21799e2db12a282a0111dc251`. Unless an entry says otherwise, its
 tests passed on Linux, macOS and Windows in hosted CI run
-[52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798).
+[52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798). Two tests,
+`a_profile_folder_that_cannot_be_inspected_does_not_stop_a_start` and
+`missing_permissions_name_a_step_that_works`, run on Linux and macOS only.
 
 - **AC-1: met.** The interruption tests load the profiles after a stop at each rename.
   The tests that kill a real process run on Linux and macOS only.
@@ -184,10 +186,18 @@ Rationale: The resume order and the rules for which copy gives way are recorded 
 - **2026-12-28:** CI at `035377b` after the merge: push run [52208980518](https://github.com/skills-yaml/nib/actions/runs/52208980518)
   passed on Linux and macOS, with Windows skipped. Run [52208986079](https://github.com/skills-yaml/nib/actions/runs/52208986079) for pull
   request [#85](https://github.com/skills-yaml/nib/pull/85) into `main` passed on Windows and macOS and failed on Linux.
+  The Linux steps after the failed test (runtime coverage, release binary qualification,
+  interactive smoke and owner-loss smoke) were skipped, so that run gives no Linux result
+  for them at `035377b`.
 - **Open for the delivery to `main`:** in run 52208986079 the Linux test
   `dropping_the_runtime_cannot_leave_a_spawned_record_running` (`tests/delegation.rs:388`)
   failed, because a process cleanup lease file no longer existed when it was re-opened. The
-  same test passed in the other runs of this code. The cause is under investigation.
+  same test passed in the other runs of this code. A test that fixes the order of events
+  reproduces the error: nib removes the lease without the lock its readers hold.
+  [T103](../../development/tools-sandbox/T103_reliable_subagent_cleanup_lease_removal.md)
+  fixes this. T099 did not introduce it: nothing in `src/sandbox/process` or
+  `src/daemons/state` changed between `7d946c7` and `035377b`. It blocks the same delivery of
+  T094, T098, T100 and T101.
 - Known follow-ups from the review, not fixed: the message for a full disk does not name a
   step; the reason why a "state moved" marker could not be written is not shown to the
   user; `nib doctor` prints paths that start with `\\?\` on Windows.
