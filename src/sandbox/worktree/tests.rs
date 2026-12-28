@@ -647,6 +647,8 @@ pub(crate) fn assert_ownership_cas_crash_recovers(mode: &str, test_name: &str, i
     assert_eq!(revision.record.phase, DurableOwnershipPhase::Complete);
 }
 
+#[path = "expiry_tests.rs"]
+mod expiry_tests;
 #[path = "part_a.rs"]
 mod part_a;
 #[path = "part_b.rs"]

@@ -1039,13 +1039,33 @@ impl Worktree {
             project_root: project_root.clone(),
             ownership_receipt_id: authority.ownership_receipt_id.clone(),
         };
-        remove_registered_worktree_precommit_until_with_guard(
+        let removed = remove_registered_worktree_precommit_until_with_guard(
             &project_root,
             &worktree,
             deadline,
             timeout,
             &mut external_guard,
-        )?;
+        );
+        if let Err(error) = removed {
+            // An earlier cleanup may have expired after it removed everything.
+            // Recovery then completes the proof and has no worktree to return.
+            let completed = load_durable_ownership_revision(
+                &project_root,
+                ManagedWorktreeKind::Subagent,
+                &safe_id,
+            )
+            .is_ok_and(|revision| {
+                revision.is_some_and(|revision| {
+                    revision.record.receipt_id == authority.ownership_receipt_id
+                        && revision.record.worktree_path == authority.path
+                        && revision.record.phase == DurableOwnershipPhase::Complete
+                })
+            });
+            if !completed {
+                return Err(error);
+            }
+            cleanup_time_remaining(deadline, timeout)?;
+        }
         external_guard()
     }
 

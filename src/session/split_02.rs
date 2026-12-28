@@ -2130,16 +2130,16 @@ pub(crate) fn initialize_preflighted_session_directory_identity_with_guard(
                     sessions_dir.display()
                 ));
             }
-            let created =
-                directory.open_read_write_create_new_with_guard(&visible, &mut *namespace_guard)?;
             namespace_guard()?;
+            // A marker without its content cannot be attributed to this
+            // preparation, so the check waits until it is complete.
+            let created = directory.open_read_write_create_new_with_guard(&visible, || Ok(()))?;
             if let Some(bytes) = planned_identity_bytes {
                 let mut writer = &created;
                 writer.write_all(bytes).map_err(|error| error.to_string())?;
-                namespace_guard()?;
                 created.sync_all().map_err(|error| error.to_string())?;
-                namespace_guard()?;
             }
+            namespace_guard()?;
             pause_session_namespace_preparation_phase("marker")?;
             directory.hard_link_to_with_guard(&visible, parent, &anchor, &mut *namespace_guard)?;
             pause_session_namespace_preparation_phase("anchor")?;

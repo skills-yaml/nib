@@ -1179,6 +1179,33 @@ Content:
 Moved T094, T098, T099, T100, T101, T103 and T104 to `done`. Recorded in `facts.md` this
 delivery and that versions older than 0.8.0 drop a session's saved sandbox level.
 
+## 2026-12-28 - T120: completed replacement of state files
+
+- Type: decision
+- Source: T120
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` that a time limit or another check can stop the replacement of a state
+file only before the old file is moved, that creating and filling a file is not interrupted, and
+when recovery may remove a temporary file.
+
+## 2026-12-28 - T124: a missing process scope does not prove that a subagent never ran
+
+- Type: decision
+- Source: T124
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` how nib decides whether a subagent ran when its process scope is
+missing. T124 is in `development`.
+
 ## 2026-12-28 - T112: a lock timeout names its phase, and long work has its own limit
 
 - Type: decision

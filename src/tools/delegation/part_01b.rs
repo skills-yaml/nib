@@ -186,7 +186,17 @@ pub(crate) fn reconcile_spawn_preparations(
                 && (record_spawn_handoff_matches(&intent, &opened.record, "committed") || terminal)
                 && execution_evidence
             {
-                if terminal {
+                // A terminal record without its scope and proof has nothing to retire.
+                if terminal
+                    && (terminal_process_scope_authority(&opened.record)?.is_some()
+                        || load_spawn_handoff_scope(
+                            project_root,
+                            records,
+                            &intent.subagent_id,
+                            deadline,
+                        )?
+                        .is_some())
+                {
                     retire_terminal_process_scope_in_locked_records_until(
                         project_root,
                         records,

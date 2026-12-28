@@ -484,7 +484,8 @@ pub(crate) fn recover_stale_process_temporaries_until(
                 ));
             }
         }
-        if process_atomic_payload_version(&file, &path, None, kind)? == 1
+        if !process_temporary_is_incomplete(&file, &path)?
+            && process_atomic_payload_version(&file, &path, None, kind)? == 1
             && legacy_process_temporary_matches_payload(
                 directory,
                 &file,
@@ -586,13 +587,15 @@ pub(crate) fn recover_process_atomic_transaction_until(
         .as_ref()
         .map(|file| process_atomic_read_handle(file, temporary_file.as_ref()))
         .transpose()?;
+    let complete_temporary_file = match temporary_file.as_ref() {
+        Some(file) if !process_temporary_is_incomplete(file, &temporary)? => Some(file),
+        _ => None,
+    };
     if process_atomic_transaction_is_legacy(
         target,
         target_payload_file.map(|file| (file, target)),
         previous_payload_file.map(|file| (file, previous.as_path())),
-        temporary_file
-            .as_ref()
-            .map(|file| (file, temporary.as_path())),
+        complete_temporary_file.map(|file| (file, temporary.as_path())),
         kind,
     )? {
         return Ok(());
@@ -687,6 +690,13 @@ pub(crate) fn process_atomic_transaction_is_legacy(
         return Err("managed-process atomic transaction mixes schema versions".to_string());
     }
     Ok(has_legacy)
+}
+
+/// A writer publishes only complete, synced JSON. Anything else in its
+/// temporary file was never published.
+fn process_temporary_is_incomplete(file: &File, path: &Path) -> Result<bool, String> {
+    let bytes = read_bounded_bytes(file, path, MAX_SCOPE_RECORD_BYTES, "managed-process state")?;
+    Ok(serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).is_err())
 }
 
 pub(crate) fn process_atomic_payload_version(
@@ -1120,6 +1130,17 @@ pub(crate) fn read_bounded_json_with_limit<T: for<'de> Deserialize<'de>>(
     max_bytes: u64,
     label: &str,
 ) -> Result<T, String> {
+    let bytes = read_bounded_bytes(file, path, max_bytes, label)?;
+    serde_json::from_slice(&bytes)
+        .map_err(|error| format!("invalid managed-process state {}: {error}", path.display()))
+}
+
+fn read_bounded_bytes(
+    file: &File,
+    path: &Path,
+    max_bytes: u64,
+    label: &str,
+) -> Result<Vec<u8>, String> {
     let length = file
         .metadata()
         .map_err(|error| format!("failed to inspect {}: {error}", path.display()))?
@@ -1147,8 +1168,7 @@ pub(crate) fn read_bounded_json_with_limit<T: for<'de> Deserialize<'de>>(
     if bytes.len() as u64 > max_bytes {
         return Err(format!("{label} exceeds the {max_bytes}-byte limit"));
     }
-    serde_json::from_slice(&bytes)
-        .map_err(|error| format!("invalid managed-process state {}: {error}", path.display()))
+    Ok(bytes)
 }
 
 #[cfg(unix)]

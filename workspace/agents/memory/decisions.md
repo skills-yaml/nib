@@ -1163,6 +1163,46 @@ The MCP server sends, saves and prints an error only as fixed text or after reda
 configured and profile secrets, except a configuration error at start (T111). If the profile
 cannot be loaded, it uses fixed text.
 
+## 2026-12-28 - T120: a check may stop a replacement only before the old file is moved
+
+- Type: decision
+- Source: T120
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none
+
+Content:
+
+The caller's check (time limit, lock or folder) can stop the replacement of a state file only
+while the old file is in place. After that the replacement finishes, or the old file is moved
+back, and neither step asks the check. The last check still reports the failure, so an error can
+mean "saved": the receipt says so, and callers read the file again instead of assuming that
+nothing changed. New code that moves a state file and accepts such a check follows this rule.
+
+A step that creates a file and fills it, or that starts a deletion nobody recovers, finishes
+without asking the check. Recovery may remove a temporary file only if its content cannot have been
+published. A test of an expired check must run a different operation afterwards, not only the same
+one again.
+
+Two deletions do not follow this yet. The shared deletion of state files can leave a renamed file,
+which its callers finish later. The deletion of a worktree can leave a renamed folder, which every
+later cleanup refuses (T123).
+
+## 2026-12-28 - T124: a missing process scope does not prove that a subagent never ran
+
+- Type: decision
+- Source: T124
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none
+
+Content:
+
+nib removes the process scope of a subagent also after a normal end. Code that may delete a record,
+worktree or branch must not take its absence as "never ran". The ended record decides: only its
+proof that the launch was stopped before it began allows the deletion. Without a proof, the work is
+kept.
+
 ## 2026-12-28 - T112: a lock timeout names its phase, and long work has its own limit
 
 - Type: decision

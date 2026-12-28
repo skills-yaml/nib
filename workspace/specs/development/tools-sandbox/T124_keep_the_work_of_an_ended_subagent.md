@@ -1,0 +1,131 @@
+# T124: Keep the Work of an Ended Subagent
+
+State: development
+Primary Feature: tools-sandbox
+Status Rationale: Active implementation on 2026-12-28 after the loss of an ended subagent was reproduced on Linux with real processes; the defect is older than 0.8.4; member of patch 0.8.4 (nib-folder-name-fixes) without another bump; independent data-integrity review and integration remain pending.
+
+## Problem and Outcome
+
+While nib starts a subagent, it keeps a preparation file. If a start is interrupted, the next
+start, read or list of subagents uses this file to finish the start or to remove what it left:
+record, worktree and branch. To decide, nib checked whether the subagent had run. It took a missing process
+scope as "never ran". The scope is also removed after a subagent has run and ended.
+
+If the preparation file outlives its subagent, the next list therefore deletes the record with
+the answer, the worktree and the branch. It reports nothing.
+
+**Reproduced on Linux** at `693faeb` with real processes and the mock model. Another process
+watched the start and acted after the subagent was launched, but before the preparation file was
+removed:
+
+| What happened to nib | The subagent | The next list, before the change |
+| --- | --- | --- |
+| paused for about 7 seconds, then continued | `completed`, with its answer | everything deleted |
+| killed | `failed`, interrupted | everything deleted |
+| its folder for preparation files was read-only | `cancelled`, because the start failed | everything deleted |
+
+In the first case the start reports an error, because its time limit has passed, but the subagent
+finishes. The other two lose the record of an interrupted subagent, not finished work.
+
+**What is lost,** tried with a file added by hand to the worktree of a completed subagent:
+
+- **Not committed:** the file is gone. `git fsck` and the reflog do not know it.
+- **Committed on the subagent's branch:** the worktree folder is deleted. The branch, the commit
+  and the record stay, but every later list or read of a subagent in the project fails with
+  "failed to reconcile prepared worktree".
+
+A spawned subagent is refused every tool that changes files. The usual loss is its answer and its
+session, and changes that somebody else made in the worktree.
+
+**How likely:** the preparation file was still there for 8 to 19 ms after the launch, in 12 starts
+of a debug build. nib must be interrupted in this window, or fail to remove the file. A kill or
+restart later, while the subagent runs, does not lead here.
+
+**Older versions:** the same three cases delete the same on Linux with the sources of 0.8.3
+(`e4670d9`) and of `cfcb80f`, which does not contain T120. T120 therefore did not cause it. From
+reading, 0.3.1 decides in the same way.
+
+**Outcome:** a missing process scope is no longer a proof that a subagent never ran. A subagent
+whose record has ended keeps its record, worktree and branch, unless the record proves that it
+never started.
+
+## Scope
+
+- `spawn_handoff_has_execution_evidence`: without a scope, the ended record decides. A proof of a
+  finished cleanup means "ran". A proof that the launch was stopped before it began means "never
+  ran". Without either proof, a record with a committed handoff counts as "ran".
+- `reconcile_spawn_preparations` does not ask for a proof if there is neither a scope nor a proof.
+- In these cases only the preparation file is removed.
+
+### Non-Goals
+
+- Bringing back what was deleted before.
+- A record that is still `running` without a scope. It is treated as before: as never started. nib
+  removes the scope of a subagent that ran only after its record has ended.
+- The deletion of a worktree that is interrupted; see
+  [T123](../../backlog/tools-sandbox/T123_recover_state_left_by_an_interrupted_operation.md).
+- Stopping the subagent after a start that failed at its last step.
+
+## Acceptance Criteria
+
+| ID | Observable criterion | Evidence |
+| --- | --- | --- |
+| AC-1 | An ended subagent that ran keeps its record, its answer, its worktree with changes that are not committed, and its branch. The preparation file is removed, and listing twice gives the same result. | `a_leftover_preparation_keeps_the_work_of_a_subagent_that_ran`; it fails before the change. |
+| AC-2 | The same holds for a commit on its branch, and the list does not fail. | The same test. |
+| AC-3 | The same holds for an ended record without any proof. | The same test. |
+| AC-4 | A subagent that provably never started is still removed completely. | `a_leftover_preparation_of_a_subagent_that_never_started_is_removed`; it passes before and after. |
+| AC-5 | Interrupted starts are reconciled as before. | The existing delegation tests, unchanged. |
+| AC-6 | The three cases of the table keep the record, worktree and branch. | Run once with real processes; not part of the test suite, because it depends on timing. |
+| AC-7 | The full gates pass, including macOS and Windows before main delivery. | `task verify` and hosted CI. |
+
+## Affected Areas
+
+`src/tools/delegation/part_01.rs`, `src/tools/delegation/part_01b.rs` and
+`src/tools/delegation/handoff_tests.rs`.
+
+## Implementation Plan
+
+1. Reproduce the loss with real processes, and write the failing tests.
+2. Let the ended record decide when the scope is missing.
+3. Join the open 0.8.4 reservation, obtain independent review and run the final gates.
+
+## Validation Gates
+
+- During development: the delegation tests, `task check`, `task docs:check` and
+  `task versions:check`.
+- Frozen candidate: `task verify`, and CI on Linux, macOS and Windows.
+- Independent review, because the change decides about the deletion of work.
+
+## Risks and Compatibility
+
+- **More is kept:** a subagent that was interrupted or cancelled during its start stays in the
+  list, with its worktree, until the user removes it. Before, it disappeared.
+- **Not covered:** the record itself is missing while the preparation file remains. nib then
+  removes the worktree, as after an interrupted start. From reading, this needs a kill during a
+  change of the record and a leftover preparation file at the same time.
+- **Not covered:** a `running` record whose scope file somebody else deleted, together with a
+  leftover preparation file.
+- **Saved data:** no format change. **Rollback:** revert the change.
+
+## Version Impact
+
+| Component | Impact | Release | Rationale |
+| --- | --- | --- | --- |
+| nib | patch | nib-folder-name-fixes | Compatible correction that prevents a loss of data; joins the unreleased 0.8.4, which T105 applied, without another bump. |
+
+## Memory Impact
+
+Status: updated
+Rationale: The rule for deciding whether a subagent ran is recorded in
+[workspace/agents/memory/decisions.md](../../../agents/memory/decisions.md) and
+[workspace/agents/memory/changelog.md](../../../agents/memory/changelog.md).
+
+## Evidence and Lifecycle Events
+
+- **2026-12-28:** Created in development. The suspicion came from reading during the planning of
+  T123 and was then reproduced as described above. No version reserved.
+- **2026-12-28:** On Linux, single-threaded, the 139 delegation tests of the library and the 27
+  tests of `tests/delegation.rs` pass. No existing test was changed. `task verify`, macOS and
+  Windows have not been run.
+- **2026-12-28:** Decision: joins the open 0.8.4 reservation without another bump, because nib must
+  not delete finished work without a warning and 0.8.4 is not published yet.
