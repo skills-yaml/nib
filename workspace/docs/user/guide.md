@@ -190,32 +190,43 @@ To return to 0.3.x, follow the steps for going back under
 
 This can also happen without an upgrade. When the start of a subagent fails or nib is killed
 during it, mostly in a large repository, nib may not finish deleting the worktree it had
-created. Listing and starting subagents in this project then fails with "persisted cleanup
-quarantine requiring exact physical recovery" and a path. The path no longer exists, because
-nib had already renamed the folder. These steps were tried on Linux with 0.8.3, not on macOS
-or Windows.
+created. nib has then already renamed the folder and no longer accepts it, so listing and
+starting subagents fails in this project. These messages belong to it:
 
-1. If the error says "deadline exceeded" and names no path, list the subagents once more.
-2. Close every nib that runs in this project.
+- "partial worktree cleanup deadline exceeded" or "failed to validate managed worktree path:
+  No such file or directory". They name no path and appear while the same nib is still open.
+- "persisted cleanup quarantine requiring exact physical recovery" with a path, after nib was
+  started again. The path no longer exists, because nib renamed that folder.
+
+These steps were tried on Linux with 0.8.3, not on macOS or Windows.
+
+1. Close every nib that runs in this project, start nib again and list the subagents. If the
+   list works, nothing more is needed. Otherwise note the path in the error.
+2. Close every nib in this project again.
 3. Open the folder that contains the path from the error. It is either a
    `worktrees/subagents` folder in nib's state folder or `.git/worktrees` in your project.
    Look for a folder whose name is `.nib-cleanup-` followed by 64 characters. It is hidden;
-   `ls -A` shows it.
-4. Move it to a place outside nib's state folder and outside `.git`. Do not delete it yet,
-   and do not rename it back.
-5. Start nib and list the subagents. If an error names another path, repeat the steps for
-   that path. In a large repository this can happen once more.
-6. When the list works, check that the moved folder holds nothing you need. Parts of it may
-   already be missing. Then delete it.
+   `ls -A` shows it. If the error says "requiring exact physical recovery" but names no path,
+   look in both places.
+4. Move the folder to a new, empty folder outside your project, outside nib's state folder and
+   outside `.git`. Do not delete it yet, and do not rename it back.
+5. Start nib and list the subagents. If this fails with "no longer has its exact durable
+   ownership receipt", list them once more: nib has then finished its cleanup. If the list
+   fails with one of the messages above again, repeat from step 1. In a large repository this
+   can happen once more. Use a different place for each folder you move, because two of them
+   can have the same name.
+6. When the list works, check that the moved folders hold nothing you need. Parts of them may
+   already be missing. Then delete them.
 
-If there are several such folders, this command prints the 64 characters of the right one on
-Linux. Replace `NAME` with the last part of the path in the error:
+If there are several such folders in one place, this command prints the 64 characters of the
+right one on Linux. Replace `NAME` with the last part of the path in the error:
 
 ```bash
 printf 'nib-cleanup-quarantine-v1\0%s' 'NAME' | sha256sum
 ```
 
-Do not delete nib's own files to repair this.
+If the error is a different one, or you cannot tell which folder is the right one, move
+nothing. Do not delete nib's own files to repair this.
 
 ## Project Setup
 

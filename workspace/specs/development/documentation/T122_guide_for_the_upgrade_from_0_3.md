@@ -50,25 +50,31 @@ folders and made-up keys.
 | AC-6 | The steps for "atomic state target" let nib start again without loss. | Tried at all 5 points at which a kill caused this message. |
 | AC-7 | The guide and the notice name the tested versions and systems. | Reading. |
 | AC-8 | An independent reviewer can follow the guide literally. | Review; see the events below. |
-| AC-9 | After the steps for "requiring exact physical recovery", subagents can be listed and started again. | Tried with the published 0.8.3; see the table below. |
+| AC-9 | After the steps for "requiring exact physical recovery", subagents can be listed and started again, whether nib was killed or stayed open during the failed start, and whichever message comes first. | Tried with the published 0.8.3; see the table below. |
 
 ### Trial for AC-9
 
-On Linux on 2026-12-28, with the published 0.8.3, a temporary home folder and nib's MCP server. In
-every run, nib was killed during a real start, after the worktree was created. For the cases with a
-registration, it was killed again while it removed the Git registration.
+On Linux on 2026-12-28, with the published 0.8.3, a temporary home folder and nib's MCP server. Each
+start failed after its worktree was created.
 
-| Renamed folder | Files | Result |
-| --- | --- | --- |
-| Worktree; the list reached its limit of 3 seconds | 40,000 | works after one move |
-| Git registration | 200 | works after one move |
-| Git registration, two of its files also deleted by hand | 200 | works after one move |
-| Git registration, then the worktree | 40,000 | works after two moves |
+| What happened to nib | Renamed folder | Files | Result |
+| --- | --- | --- | --- |
+| Paused for 6 seconds during the start, then stayed open | Worktree | 40,000 | works after one move and a second list, in all 3 runs |
+| Killed during the start; the next list reached its limit of 3 seconds | Worktree | 40,000 | works after one move |
+| Killed during the start, and again while it removed the Git registration | Git registration | 200 | works after one move |
+| The same, and two files of the registration also deleted by hand | Git registration | 200 | works after one move |
+| Killed during the start, and again while it removed the Git registration | Git registration, then the worktree | 40,000 | works after two moves |
 
-The last case gave the same result with a debug build of `b2e101b`. After each repair a new
-subagent started, and no renamed folder or preparation file remained. In one more run the folder was
-moved while nib was open, and that worked too; the guide still says to close nib. The command for the
-64 characters gave the right name each time.
+- **The first two rows** follow the present text of the guide. The other three were tried with its
+  first version, which had the same place for the folder and the same move.
+- **When nib stayed open,** the open nib showed "partial worktree cleanup deadline exceeded" and then
+  "failed to validate managed worktree path". After a restart came the message with the path. After
+  the move, the first list failed once with "no longer has its exact durable ownership receipt", and
+  the second one worked.
+- The last row gave the same result with a debug build of `b2e101b`.
+- After each repair a new subagent started, and no renamed folder or preparation file remained.
+- In one more run the folder was moved while nib was open, and that worked too; the guide still says
+  to close nib. The command for the 64 characters gave the right name each time.
 
 ## Affected Areas
 
@@ -94,7 +100,8 @@ moved while nib was open, and that worked too; the guide still says to close nib
   outside the usual place; going back with several profiles or with sessions from before
   profiles; the last `git restore` before a second upgrade.
 - **Not tried for blocked subagents:** macOS and Windows; several blocked starts at once; a move to
-  another disk.
+  another disk; the message without a path after a restart ("managed worktree intent has a persisted
+  directory quarantine"), which is known only from reading.
 - **From reading:** Grok, OpenRouter and Meta accept `api`, and a missing `api` means
   `chat_completions`.
 - **Later versions:** the steps were tried with 0.8.3. A change of the state move or of the
@@ -126,4 +133,8 @@ Rationale: The guide holds the steps, and T113 and T116 hold the open problems. 
   own. No version reserved.
 - **2026-12-28:** The section about blocked subagents was added after the trial above. Its
   independent review is pending.
+- **2026-12-28:** The review rejected that section: when nib stays open after the failed start, its
+  errors name no path, and the steps led nowhere. The section was rewritten. A literal trial then
+  showed one more error after the move, so step 5 now says to list once more. The next review is
+  pending.
 - **Open:** `task versions:check` refuses a development spec whose version is not reserved.
