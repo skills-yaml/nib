@@ -317,43 +317,66 @@ fn moved_memory_candidate(
     let Some(state) = moved_state(base)? else {
         return Ok(None);
     };
-    if !migration_markers(base, &state, state_dirs)?.is_empty() {
+    if !migration_markers(base, &state, state_dirs).is_empty() {
         return Ok(None);
     }
-    let candidate = legacy_memory_candidate(&state, profile)?;
-    // Memory the profile already has is the user's.
-    Ok(candidate.filter(|candidate| validate_existing_destination(candidate).is_ok()))
+    match legacy_memory_candidate(&state, profile) {
+        // Memory the profile already has is the user's.
+        Ok(candidate) => {
+            Ok(candidate.filter(|candidate| validate_existing_destination(candidate).is_ok()))
+        }
+        Err(_) if !matches!(path_exists(profile.memory_path()), Ok(false)) => Ok(None),
+        Err(error) => {
+            let reason = match error {
+                ProfileError::Migration(reason) => reason,
+                error => error.to_string(),
+            };
+            Err(migration_error(format!(
+                "nib cannot use the older project memory {}: {reason}. Move that file to a folder outside {}, then start nib again",
+                state.join("memory.json").display(),
+                state.display()
+            )))
+        }
+    }
 }
 
 /// The profile migration markers of the folder, without "state moved" ones.
-fn migration_markers(
-    base: &Path,
-    state: &Path,
-    state_dirs: &[PathBuf],
-) -> Result<Vec<PathBuf>, ProfileError> {
+/// A path that cannot be inspected counts as one: it may be a marker, so no
+/// older memory is copied, and nib still starts.
+fn migration_markers(base: &Path, state: &Path, state_dirs: &[PathBuf]) -> Vec<PathBuf> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    let absent = |error: &std::io::Error| matches!(error.kind(), NotFound | NotADirectory);
     let mut directories = state_dirs.to_vec();
+    let mut markers = Vec::new();
     for parent in [
         state.to_path_buf(),
         crate::paths::NibPaths::project_dir(base),
     ] {
-        match fs::read_dir(parent.join("profiles")) {
-            Ok(entries) => {
-                for entry in entries {
-                    directories.push(entry?.path());
-                }
+        let profiles = parent.join("profiles");
+        let entries = fs::read_dir(&profiles)
+            .and_then(|entries| entries.collect::<std::io::Result<Vec<_>>>());
+        match entries {
+            Ok(entries) => directories.extend(entries.iter().map(fs::DirEntry::path)),
+            Err(error) if absent(&error) => {}
+            Err(error) => {
+                tracing::warn!("cannot read {}: {error}", profiles.display());
+                markers.push(profiles);
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
         }
     }
-    let mut markers = Vec::new();
     for directory in directories {
         let marker = directory.join(MARKER_FILE);
-        if path_exists(&marker)? && !crate::state_migration::is_moved_marker(&marker) {
-            markers.push(marker);
+        match fs::symlink_metadata(&marker) {
+            Ok(_) if crate::state_migration::is_moved_marker(&marker) => {}
+            Ok(_) => markers.push(marker),
+            Err(error) if absent(&error) => {}
+            Err(error) => {
+                tracing::warn!("cannot inspect {}: {error}", marker.display());
+                markers.push(marker);
+            }
         }
     }
-    Ok(markers)
+    markers
 }
 
 /// The moved project memory from before profiles that no profile migration of
@@ -370,7 +393,7 @@ pub(super) fn unused_project_memory(
     if memory.environment.is_empty() && memory.user.is_empty() {
         return None;
     }
-    let markers = migration_markers(&base, &state, state_dirs).ok()?;
+    let markers = migration_markers(&base, &state, state_dirs);
     let taken = markers.iter().any(|path| {
         read_bounded_regular_file(path, MAX_MIGRATION_MARKER_BYTES, "migration marker")
             .ok()

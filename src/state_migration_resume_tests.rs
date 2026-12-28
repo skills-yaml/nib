@@ -913,6 +913,308 @@ fn older_memory_of_another_projects_default_root_is_never_mixed_in() {
     }
 }
 
+fn stray_file(folder: &Path) -> PathBuf {
+    let stray = folder.join("profiles/.DS_Store");
+    fs::create_dir_all(stray.parent().unwrap()).unwrap();
+    fs::write(&stray, "stray").unwrap();
+    stray
+}
+
+#[test]
+fn stray_files_beside_profiles_do_not_stop_a_start() {
+    for in_state in [true, false] {
+        let _home = TestNibHome::isolated();
+        let project = folder_with_older_memory();
+        load_as_second_root(&project).expect("second root");
+        let stray = stray_file(&if in_state {
+            project.state()
+        } else {
+            project.legacy()
+        });
+
+        load_profiles(&project.root).expect("profiles");
+
+        assert_eq!(
+            read_text(&default_memory(&project)).as_deref(),
+            Some(OLDER_MEMORY)
+        );
+        assert_eq!(read_text(&stray).as_deref(), Some("stray"));
+    }
+}
+
+#[test]
+fn stray_files_do_not_give_older_memory_to_a_later_default() {
+    let _home = TestNibHome::isolated();
+    let project = folder_with_older_memory();
+    load_profiles(&project.root).expect("first default");
+    stray_file(&project.state());
+    stray_file(&project.legacy());
+
+    let config = profiles(&[("second", Path::new("."))]);
+    let registry =
+        crate::profile::ProfileRegistry::load(&project.root, &config).expect("second default");
+
+    assert!(!registry.default_profile().memory_path().exists());
+}
+
+/// Nothing is copied while an earlier marker may be out of sight. The start
+/// still writes its own marker, so the memory is not copied later either: once
+/// the folder can be inspected, the report names it, unless it was taken.
+#[cfg(unix)]
+#[test]
+fn a_profile_folder_that_cannot_be_inspected_does_not_stop_a_start() {
+    for taken in [false, true] {
+        let _home = TestNibHome::isolated();
+        let project = folder_with_older_memory();
+        load_as_second_root(&project).expect("second root");
+        let hidden = project.state().join("profiles/old");
+        fs::create_dir_all(hidden.parent().unwrap()).unwrap();
+        // A link to itself can be listed but not entered, even by root.
+        std::os::unix::fs::symlink(&hidden, &hidden).unwrap();
+
+        for _ in 0..2 {
+            load_profiles(&project.root).expect("profiles");
+            assert!(!default_memory(&project).exists());
+            assert!(!memory_copied(&project));
+            assert_eq!(unused_memory(&project), None);
+        }
+
+        fs::remove_file(&hidden).unwrap();
+        if taken {
+            project.write_state(
+                "profiles/old/.legacy-state-migration-v1.json",
+                "{\"version\":1,\"profile_id\":\"old\",\"session_count\":0,\"memory_copied\":true}",
+            );
+            assert_eq!(unused_memory(&project), None);
+            continue;
+        }
+        let (older, new) = unused_memory(&project).expect("reported again");
+        assert!(!new.exists());
+        fs::rename(older, &new).expect("the step");
+        assert_eq!(unused_memory(&project), None);
+        assert_eq!(read_text(&new).as_deref(), Some(OLDER_MEMORY));
+    }
+}
+
+#[test]
+fn broken_older_memory_does_not_matter_to_a_profile_with_memory() {
+    for broken in ["", "{broken"] {
+        let _home = TestNibHome::isolated();
+        let project = folder_with_older_memory();
+        load_as_second_root(&project).expect("second root");
+        project.write_state("memory.json", broken);
+        project.write_state("profiles/default/memory.json", OWN_MEMORY);
+
+        load_profiles(&project.root).expect("profiles");
+
+        assert_eq!(
+            read_text(&default_memory(&project)).as_deref(),
+            Some(OWN_MEMORY)
+        );
+        assert_eq!(
+            read_text(&project.state().join("memory.json")).as_deref(),
+            Some(broken)
+        );
+    }
+}
+
+#[test]
+fn broken_older_memory_names_a_step_that_works() {
+    for broken in ["", "{broken"] {
+        let _home = TestNibHome::isolated();
+        let project = folder_with_older_memory();
+        load_as_second_root(&project).expect("second root");
+        project.write_state("memory.json", broken);
+        let older = project.state().join("memory.json");
+
+        let error = load_profiles(&project.root).expect_err("broken memory");
+
+        assert!(error.contains(&older.display().to_string()), "{error}");
+        assert!(
+            error.contains(&format!(
+                "Move that file to a folder outside {}, then start nib again",
+                project.state().display()
+            )),
+            "{error}"
+        );
+        let outside = tempfile::tempdir().unwrap();
+        fs::rename(&older, outside.path().join("memory.json")).expect("the step");
+        load_profiles(&project.root).expect("profiles");
+    }
+}
+
+/// An unfinished move whose "state moved" marker cannot be written, because a
+/// plain file is in the place of the old profile folder.
+fn project_with_a_file_as_profile_folder() -> (LegacyProject, PathBuf) {
+    let project = folder_with_older_memory();
+    fs::remove_file(project.legacy().join("memory.json")).unwrap();
+    record_unfinished_move(&project);
+    project.write("profiles/default", "a file");
+    let folder = project.legacy().join("profiles/default");
+    (project, folder)
+}
+
+#[test]
+fn a_finished_move_with_only_conflicts_starts_without_its_marker() {
+    let _home = TestNibHome::isolated();
+    let (project, folder) = project_with_a_file_as_profile_folder();
+    project.write("plans/plan-1.md", "old");
+    project.write_state("plans/plan-1.md", "new");
+    let unchanged = || {
+        assert_eq!(
+            read_text(&project.legacy().join("plans/plan-1.md")).as_deref(),
+            Some("old")
+        );
+        assert_eq!(
+            read_text(&project.state().join("plans/plan-1.md")).as_deref(),
+            Some("new")
+        );
+    };
+
+    for _ in 0..2 {
+        load_profiles(&project.root).expect("profiles");
+        unchanged();
+        // Not recorded as finished, so each start tries again.
+        assert_eq!(record_status(&project), "moving");
+    }
+
+    fs::remove_file(&folder).unwrap();
+    load_profiles(&project.root).expect("profiles");
+    unchanged();
+    assert_eq!(record_status(&project), "done");
+    assert!(is_moved_marker(&project.legacy().join(PROFILE_MARKER)));
+}
+
+#[test]
+fn a_file_in_place_of_the_old_profile_folder_names_a_step_that_works() {
+    let _home = TestNibHome::isolated();
+    let (project, folder) = project_with_a_file_as_profile_folder();
+    project.write("plans/plan-1.md", "old");
+
+    let error = load_profiles(&project.root).expect_err("no marker");
+
+    assert!(
+        error.contains(&format!(
+            "make sure {} is a folder you can write to, not a file or a link, then start nib again",
+            folder.display()
+        )),
+        "{error}"
+    );
+    assert!(project.legacy().join("plans/plan-1.md").is_file());
+    fs::remove_file(&folder).unwrap();
+    fs::create_dir(&folder).unwrap();
+    load_profiles(&project.root).expect("profiles");
+    assert_eq!(record_status(&project), "done");
+    assert!(project.state().join("plans/plan-1.md").is_file());
+}
+
+#[test]
+fn a_file_in_place_of_the_process_records_names_a_step_that_works() {
+    let _home = TestNibHome::isolated();
+    let project = LegacyProject::new();
+    record_unfinished_move(&project);
+    let records = project.legacy().join("process-scopes");
+    fs::remove_dir(&records).unwrap();
+    fs::write(&records, "").unwrap();
+
+    let error = assert_refused(&project, &records);
+
+    assert!(
+        error.contains("make it a folder you can read, then start nib again"),
+        "{error}"
+    );
+    fs::remove_file(&records).unwrap();
+    fs::create_dir(&records).unwrap();
+    assert_finishes(&project);
+}
+
+/// Permissions that stop an unfinished move, and the step each message names.
+#[cfg(unix)]
+#[test]
+fn missing_permissions_name_a_step_that_works() {
+    use std::os::unix::fs::PermissionsExt;
+    let set = |path: &Path, mode| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("permissions");
+    };
+    for (folder, mode, step) in [
+        (
+            "profiles/default",
+            0o500,
+            "check that you own both folders and may write to them",
+        ),
+        ("", 0o300, "make sure you may read it"),
+        (
+            "process-scopes",
+            0o300,
+            "make it a folder you can read, then start nib again",
+        ),
+    ] {
+        let _home = TestNibHome::isolated();
+        let project = LegacyProject::new();
+        record_unfinished_move(&project);
+        let folder: PathBuf = project.legacy().join(folder).components().collect();
+        set(&folder, mode);
+        let restricted = if mode == 0o500 {
+            fs::File::create(folder.join("probe")).is_err()
+        } else {
+            fs::read_dir(&folder).is_err()
+        };
+        // Permissions do not restrict root.
+        if restricted {
+            let error = load_profiles(&project.root).expect_err("no permission");
+            assert!(error.contains(&folder.display().to_string()), "{error}");
+            assert!(error.contains(step), "{error}");
+        }
+        set(&folder, 0o700);
+        assert_finishes(&project);
+    }
+}
+
+/// One profile whose marker cannot be written does not keep the others without.
+#[test]
+fn every_other_profile_gets_its_marker() {
+    let _home = TestNibHome::isolated();
+    let (project, folder) = project_with_a_file_as_profile_folder();
+    project.write("plans/plan-1.md", "old");
+    project.write_state("plans/plan-1.md", "new");
+    let config = profiles(&[("default", Path::new(".")), ("second", Path::new("."))]);
+
+    crate::profile::ProfileRegistry::load(&project.root, &config).expect("profiles");
+
+    assert!(folder.is_file());
+    assert_eq!(record_status(&project), "moving");
+    let second = PROFILE_MARKER.replace("default", "second");
+    assert!(is_moved_marker(&project.legacy().join(second)));
+}
+
+/// A plain file where nib expects a folder, in either place.
+#[test]
+fn a_file_in_place_of_a_folder_names_a_step_that_works() {
+    for in_state in [true, false] {
+        let _home = TestNibHome::isolated();
+        let project = LegacyProject::new();
+        record_unfinished_move(&project);
+        let (parent, name) = if in_state {
+            (project.state().join("profiles"), "default")
+        } else {
+            fs::remove_dir_all(project.legacy().join("profiles")).unwrap();
+            (project.legacy(), "profiles")
+        };
+        fs::create_dir_all(&parent).unwrap();
+        let file = parent.join(name);
+        fs::write(&file, "a file").unwrap();
+
+        let error = load_profiles(&project.root).expect_err("a file");
+
+        assert!(error.contains(&file.display().to_string()), "{error}");
+        assert!(error.contains("start nib again"), "{error}");
+        let outside = tempfile::tempdir().unwrap();
+        fs::rename(&file, outside.path().join(name)).expect("the step");
+        load_profiles(&project.root).expect("profiles");
+        assert_eq!(record_status(&project), "done");
+    }
+}
+
 /// Where a real process is killed: read by [`kill_point`].
 #[cfg(unix)]
 const KILL_AT: &str = "NIB_UNIT_TEST_KILL_AT";

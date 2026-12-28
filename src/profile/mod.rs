@@ -627,7 +627,9 @@ fn resolve_scoped_path(root: &Path, relative: &Path, field: &str) -> Result<Path
         let candidate = resolved.join(part);
         match std::fs::symlink_metadata(&candidate) {
             Ok(_) => {
-                let canonical = candidate.canonicalize()?;
+                let canonical = candidate
+                    .canonicalize()
+                    .map_err(|error| unusable_path(&candidate, &error))?;
                 if !canonical.starts_with(root) {
                     return Err(ProfileError::Invalid(format!(
                         "{field} escapes the profile workspace: {}",
@@ -639,10 +641,21 @@ fn resolve_scoped_path(root: &Path, relative: &Path, field: &str) -> Result<Path
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 resolved = candidate;
             }
-            Err(error) => return Err(ProfileError::Io(error)),
+            Err(error) => return Err(unusable_path(&candidate, &error).into()),
         }
     }
     Ok(resolved)
+}
+
+/// `error` with the path and what to do about it, which it does not tell.
+fn unusable_path(path: &Path, error: &std::io::Error) -> std::io::Error {
+    std::io::Error::new(
+        error.kind(),
+        format!(
+            "cannot use {}: {error}; make sure you may read it, that everything above it is a folder and that no link in it is broken, then start nib again",
+            path.display()
+        ),
+    )
 }
 
 fn load_env_file(path: &Path) -> Result<HashMap<String, String>, ProfileError> {

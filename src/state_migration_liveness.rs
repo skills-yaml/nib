@@ -147,16 +147,23 @@ fn unverifiable(path: &Path, why: impl std::fmt::Display) -> String {
     )
 }
 
+fn unreadable(directory: &Path, error: &io::Error) -> String {
+    format!(
+        "nib cannot read {} ({error}), so it cannot tell whether another nib still runs; make it a folder you can read, then start nib again",
+        directory.display()
+    )
+}
+
 /// The entries of `directory`, sorted; none if it does not exist.
 fn directory_paths(directory: &Path) -> Result<Vec<PathBuf>, String> {
     let entries = match fs::read_dir(directory) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        entries => entries.map_err(|error| unverifiable(directory, error))?,
+        entries => entries.map_err(|error| unreadable(directory, &error))?,
     };
     let mut paths = entries
         .map(|entry| entry.map(|entry| entry.path()))
         .collect::<io::Result<Vec<PathBuf>>>()
-        .map_err(|error| unverifiable(directory, error))?;
+        .map_err(|error| unreadable(directory, &error))?;
     paths.sort();
     Ok(paths)
 }

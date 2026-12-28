@@ -379,10 +379,11 @@ fn migrate_locked(
     if moves.is_empty() && imports.is_empty() && pre_profile.is_none() {
         // Everything that can move has moved, so a stopped run ends here. What
         // is left is looked at again on every start.
-        finish_current(root, state, profiles, existing)?;
-        return Ok(StateMigration::Deferred(
-            unmoved_reasons(&legacy, &destinations.left, waiting).join("; "),
-        ));
+        let finished = finish_current(root, state, profiles, existing);
+        let mut reasons = unmoved_reasons(&legacy, &destinations.left, waiting);
+        // Nothing is left to move, so nib can run; the next start tries again.
+        reasons.extend(finished.err());
+        return Ok(StateMigration::Deferred(reasons.join("; ")));
     }
     if !moves.is_empty() {
         if let Err(error) = probe_rename(&legacy, state) {
@@ -548,8 +549,14 @@ fn finish_current(
         Some(mut record) if record.status != "done" => {
             let legacy = NibPaths::project_dir(root);
             if fs::symlink_metadata(&legacy).is_ok_and(|metadata| metadata.is_dir()) {
-                for profile in profiles {
-                    write_moved_marker(&legacy, state, profile)?;
+                // One profile that fails does not keep the others without a
+                // marker: it is what older versions refuse to start on.
+                let failed: Vec<String> = profiles
+                    .iter()
+                    .filter_map(|profile| write_moved_marker(&legacy, state, profile).err())
+                    .collect();
+                if !failed.is_empty() {
+                    return Err(failed.join("; "));
                 }
             }
             finish_record(&record_path, &mut record)
@@ -901,12 +908,11 @@ fn legacy_profile_ids(legacy: &Path) -> Result<Vec<std::ffi::OsString>, String> 
     let entries = match fs::read_dir(&profiles) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(format!("cannot read {}: {error}", profiles.display())),
+        Err(error) => return Err(cannot_read(&profiles, &error)),
     };
     let mut ids = Vec::new();
     for entry in entries.take(MAX_PROFILE_DIRS) {
-        let entry =
-            entry.map_err(|error| format!("cannot read {}: {error}", profiles.display()))?;
+        let entry = entry.map_err(|error| cannot_read(&profiles, &error))?;
         if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             ids.push(entry.file_name());
         }
@@ -1234,7 +1240,7 @@ fn write_moved_marker(legacy: &Path, state: &Path, profile: &str) -> Result<(), 
         return Ok(());
     }
     crate::fs_security::ensure_directory_without_symlinks(&directory)
-        .map_err(|error| format!("cannot create {}: {error}", directory.display()))?;
+        .map_err(|error| cannot_create(&directory, &error))?;
     let marker = MovedMarker {
         version: MOVED_MARKER_VERSION,
         profile_id: profile.to_string(),
@@ -1246,7 +1252,7 @@ fn write_moved_marker(legacy: &Path, state: &Path, profile: &str) -> Result<(), 
     };
     let bytes = serde_json::to_vec_pretty(&marker)
         .map_err(|error| format!("cannot encode {}: {error}", path.display()))?;
-    write_private_file(&path, &bytes, false)
+    write_private_file(&path, &bytes, false).map_err(|error| needs_folder(&directory, &error))
 }
 
 /// Whether `path` is a "state moved" marker.
@@ -1272,7 +1278,7 @@ fn is_lease_anchor(relative: &Path) -> bool {
 
 /// The lease anchors in `legacy`, sorted.
 fn lease_anchors(legacy: &Path) -> Result<Vec<PathBuf>, String> {
-    let unreadable = |error| format!("cannot read {}: {error}", legacy.display());
+    let unreadable = |error| cannot_read(legacy, &error);
     let mut anchors = Vec::new();
     for entry in fs::read_dir(legacy).map_err(unreadable)? {
         let name = PathBuf::from(entry.map_err(unreadable)?.file_name());
@@ -1303,8 +1309,8 @@ fn legacy_moves(
         if !exists(&source)? || kept(&source) || is_moved_marker(&source) {
             return Ok(());
         }
-        let metadata = fs::symlink_metadata(&source)
-            .map_err(|error| format!("cannot inspect {}: {error}", source.display()))?;
+        let metadata =
+            fs::symlink_metadata(&source).map_err(|error| cannot_read(&source, &error))?;
         if crate::fs_security::metadata_is_link_or_reparse(&metadata) {
             return Err(format!(
                 "nib will not move the symbolic link {}; replace it with the directory or file it points to",
@@ -1448,12 +1454,12 @@ fn create_parent(path: &Path, private: bool) -> Result<(), String> {
     };
     #[cfg(all(test, unix))]
     tests::resume::kill_point();
-    created.map_err(|error| format!("cannot create {}: {error}", parent.display()))
+    created.map_err(|error| cannot_create(parent, &error))
 }
 
 fn move_error(source: &Path, destination: &Path, error: &io::Error) -> String {
     format!(
-        "nib could not move {} to {}: {error}; the entries moved so far are recorded and the next start resumes",
+        "nib could not move {} to {}: {error}; check that you own both folders and may write to them; the entries moved so far are recorded and the next start resumes",
         source.display(),
         destination.display()
     )
@@ -1511,11 +1517,32 @@ fn rename_no_replace(source: &Path, destination: &Path) -> io::Result<()> {
     fs::rename(source, destination)
 }
 
+fn cannot_read(path: &Path, error: &io::Error) -> String {
+    format!(
+        "cannot read {}: {error}; make sure you may read it and that everything above it is a folder, then start nib again",
+        path.display()
+    )
+}
+
+fn cannot_create(directory: &Path, error: &io::Error) -> String {
+    needs_folder(
+        directory,
+        &format!("cannot create {}: {error}", directory.display()),
+    )
+}
+
+fn needs_folder(directory: &Path, error: &str) -> String {
+    format!(
+        "{error}; make sure {} is a folder you can write to, not a file or a link, then start nib again",
+        directory.display()
+    )
+}
+
 fn exists(path: &Path) -> Result<bool, String> {
     match fs::symlink_metadata(path) {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(format!("cannot inspect {}: {error}", path.display())),
+        Err(error) => Err(cannot_read(path, &error)),
     }
 }
 
@@ -1529,9 +1556,7 @@ fn identical_files(first: &Path, second: &Path) -> Result<bool, String> {
     if !regular(first) || !regular(second) {
         return Ok(false);
     }
-    let read = |path: &Path| {
-        fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))
-    };
+    let read = |path: &Path| fs::read(path).map_err(|error| cannot_read(path, &error));
     Ok(read(first)? == read(second)?)
 }
 
@@ -1553,7 +1578,7 @@ fn read_record(path: &Path) -> Result<Option<StateRecord>, String> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("cannot inspect {}: {error}", path.display())),
+        Err(error) => return Err(cannot_read(path, &error)),
     };
     if !metadata.file_type().is_file() || metadata.len() > MAX_STATE_RECORD_BYTES {
         return Err(format!(
@@ -1561,8 +1586,7 @@ fn read_record(path: &Path) -> Result<Option<StateRecord>, String> {
             path.display()
         ));
     }
-    let text = fs::read_to_string(path)
-        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    let text = fs::read_to_string(path).map_err(|error| cannot_read(path, &error))?;
     let record: StateRecord = toml::from_str(&text)
         .map_err(|error| format!("nib's state record {} is invalid: {error}", path.display()))?;
     if record.version != STATE_RECORD_VERSION {

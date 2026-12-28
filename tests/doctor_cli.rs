@@ -329,7 +329,7 @@ fn doctor_and_help_work_while_an_unfinished_state_move_stops_nib() {
     assert!(healthy, "{report}");
 
     // Another nib still runs subagents in the project's old state folder.
-    let record = std::fs::read_dir(nib_home.path().join("projects"))
+    let record = std::fs::read_dir(nib_home.path().canonicalize().unwrap().join("projects"))
         .expect("projects")
         .map(|entry| entry.expect("entry").path().join("state.toml"))
         .find(|path| path.is_file())
@@ -341,7 +341,9 @@ fn doctor_and_help_work_while_an_unfinished_state_move_stops_nib() {
     let old = root.join(".nib");
     std::fs::create_dir_all(old.join("subagent-owner-leases")).unwrap();
     std::fs::write(old.join("command-prefixes.json"), "{\"rules\":[]}").unwrap();
-    let lease = old.join("subagent-owner-leases/6f0c9a52-5f0e-4a57-9d51-3a1f6f3c1d11.lease");
+    let lease = old
+        .join("subagent-owner-leases")
+        .join("6f0c9a52-5f0e-4a57-9d51-3a1f6f3c1d11.lease");
     let owner = std::fs::File::create(&lease).unwrap();
     owner.lock().unwrap();
 
@@ -369,15 +371,15 @@ fn doctor_and_help_work_while_an_unfinished_state_move_stops_nib() {
 
     // Two copies with content: the report names both and how to choose.
     let state = record.parent().unwrap();
-    let daemons = Path::new("profiles/default/daemons");
-    let (old, new) = (old.join(daemons), state.join(daemons));
+    let daemons = |folder: &Path| folder.join("profiles").join("default").join("daemons");
+    let (old, new) = (daemons(&old), daemons(state));
     std::fs::create_dir_all(old.join("tasks")).unwrap();
     std::fs::write(old.join("tasks/task-1.json"), "{}").unwrap();
     std::fs::create_dir_all(new.join("tasks")).unwrap();
     std::fs::write(new.join("pins.json"), "{\"pins\":[]}").unwrap();
     let kept = state.join("replaced-20261227T000000.000000Z");
-    std::fs::create_dir_all(kept.join(daemons)).unwrap();
-    std::fs::write(kept.join(daemons).join("cron.json"), "{\"late\":1}").unwrap();
+    std::fs::create_dir_all(daemons(&kept)).unwrap();
+    std::fs::write(daemons(&kept).join("cron.json"), "{\"late\":1}").unwrap();
     let (passed, report) = nib("doctor");
     assert!(passed, "{report}");
     assert!(
@@ -422,7 +424,7 @@ fn doctor_cli_names_older_project_memory_that_no_profile_uses() {
     };
     let report = doctor();
     assert!(report.contains("Checking nib layout... OK"), "{report}");
-    let state = std::fs::read_dir(nib_home.path().join("projects"))
+    let state = std::fs::read_dir(nib_home.path().canonicalize().unwrap().join("projects"))
         .expect("projects")
         .map(|entry| entry.expect("entry").path())
         .find(|path| path.join("state.toml").is_file())
@@ -430,7 +432,8 @@ fn doctor_cli_names_older_project_memory_that_no_profile_uses() {
     // Loading a healthy project left a marker that names no copied memory.
     let older = state.join("memory.json");
     std::fs::write(&older, "{\"user\":{\"older\":\"memory\"}}").unwrap();
-    let (old, new) = (older.display(), state.join("profiles/default/memory.json"));
+    let new = state.join("profiles").join("default").join("memory.json");
+    let old = older.display();
     let folder = state.display();
 
     let report = doctor();
