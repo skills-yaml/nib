@@ -5,18 +5,20 @@ Primary Feature: tools-sandbox
 
 ## Problem and Outcome
 
-When a timer cannot be created or cannot deliver its message, nib saves the error in the
-session without redaction. The error can contain the path of nib's state folder, which
+When a timer cannot be created, nib saves the error in the session without redaction. The error can contain the path of nib's state folder, which
 includes the name of the project folder. If that name contains a configured secret, the
 secret is saved with it.
 
 **From reading at `bef7276`, not observed:**
 
-- The event `timer_schedule_failed` (`record_schedule_failure` in `src/tools/core.rs`) and
-  the event `timer_failed` (`src/daemons/task.rs`) save the error as it is. The code that
-  writes them has no access to the configured secrets.
-- Both also write the error to the daemon audit log.
-- A path appears in these errors only when nib's own task or session files are damaged or
+- The event `timer_schedule_failed` (`record_schedule_failure` in `src/tools/core.rs`) saves
+  the error as it is. The code that writes it has no access to the configured secrets.
+- The same error is also written to the daemon audit log.
+- The event `timer_failed` has the same defect, but current nib runs do not produce it. Only
+  `TaskManager::spawn_session_timer` (`src/daemons/task.rs`) writes it, and its only caller
+  in this repository is a test. The function is public, so code outside this repository
+  could call it.
+- A path appears in the error only when nib's own task or session files are damaged or
   cannot be read or written.
 - The session details and activity list redact text before they show it. The saved session
   is what holds the raw error.
@@ -39,7 +41,10 @@ configured secret, and still say what failed.
 
 ## Scope
 
-- Redact the errors of both events and of their audit log entries before they are saved.
+- Redact the error of `timer_schedule_failed` and of its audit log entry before they are
+  saved.
+- For `timer_failed`, either remove the unused `spawn_session_timer` with its event, or
+  redact its error in the same way.
 
 ### Non-Goals
 
@@ -52,9 +57,10 @@ configured secret, and still say what failed.
 
 | ID | Observable criterion | Planned evidence |
 | --- | --- | --- |
-| AC-1 | `timer_schedule_failed` and `timer_failed` do not save a configured secret that is part of the state folder's path. | Tests that cause each error with damaged or unwritable files; they fail before the change. |
-| AC-2 | The daemon audit log entries of these errors do not contain it either. | The same tests. |
-| AC-3 | The saved error still names the failed step and the reason. | The same tests. |
+| AC-1 | `timer_schedule_failed` does not save a configured secret that is part of the state folder's path. | Test that causes the error with damaged or unwritable files; it fails before the change. |
+| AC-2 | The daemon audit log entry of this error does not contain it either. | The same test. |
+| AC-3 | The saved error still names the failed step and the reason. | The same test. |
+| AC-4 | No code saves an unredacted `timer_failed` error. | The function is removed, or a test as for AC-1. |
 
 ## Affected Areas
 
@@ -63,8 +69,10 @@ and their tests.
 
 ## Implementation Plan
 
-1. Reproduce both errors with a configured secret in the folder name.
-2. Decide how this code gets the configured secrets without saving them.
+1. Reproduce the error with a configured secret in the folder name.
+2. Decide how this code gets the configured secrets without saving them, and whether
+   `spawn_session_timer` is removed. It is public, so removal can affect other users of the
+   library.
 3. Reserve and apply a patch version, then implement the change with its tests.
 4. Obtain independent security review and run the final gates.
 
@@ -96,3 +104,5 @@ Rationale: This proposal records no durable decision. Reset to pending when deve
 
 - **2026-12-28:** Created in backlog from the security review of T105. No code change or
   version reservation.
+- **2026-12-28:** Corrected after the review of T105: current nib runs do not produce
+  `timer_failed`.
