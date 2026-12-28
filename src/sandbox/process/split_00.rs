@@ -15,6 +15,10 @@ pub(crate) const MAX_PROCESS_SCOPE_DIRECTORY_ENTRIES: usize = MAX_PROCESS_SCOPE_
 pub(crate) const MAX_PROCESS_SCOPE_DIRECTORY_NAME_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const MAX_PROCESS_SCOPE_DIRECTORY_BYTES: u64 = 64 * 1024 * 1024;
 pub(crate) const SCOPE_LOCK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long a supervisor tries to remove its cleanup lease before it hands
+/// over the finished output. Retiring the scope removes a lease that is left.
+pub(crate) const FINISHED_LEASE_RELEASE_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_secs(1);
 pub(crate) const SCOPE_DIRECTORY: &str = "process-scopes";
 pub(crate) const SCOPE_STORE_LOCK: &str = "process-scopes.lock";
 pub(crate) const CLEANUP_LEASE_SUFFIX: &str = ".cleanup.lease";
@@ -262,6 +266,9 @@ pub struct SupervisedOutput {
     pub owner_lost: bool,
     pub cancelled: bool,
     pub cleanup_proof: CleanupProof,
+    /// Why the cleanup lease could not be removed; retiring the scope removes
+    /// a lease that is left.
+    pub cleanup_lease_error: Option<String>,
 }
 
 #[derive(Debug)]
@@ -878,10 +885,10 @@ impl ProcessScopeStore {
                 );
             }
             if directory.path_exists(&cleanup_lease)? {
-                return Err(
-                    "managed-process scope cannot retire while its cleanup lease exists"
-                        .to_string(),
-                );
+                remove_ended_cleanup_lease(directory, &cleanup_lease, &record, || {
+                    before_namespace_step()?;
+                    ensure_process_scope_deadline(Some(deadline))
+                })?;
             }
             if source == quarantine {
                 before_namespace_step()?;
@@ -1479,6 +1486,7 @@ impl ProcessScopeStore {
                     }
                     acquire_file_lock(&file, &path)?;
                     return Ok(CleanupLease {
+                        project_root: self.project_root.clone(),
                         directory: self.directory_capability.try_clone()?,
                         path: path.clone(),
                         file: Some(file),
@@ -1512,6 +1520,7 @@ impl ProcessScopeStore {
                 }
                 acquire_file_lock(&receipt.file, &path)?;
                 Ok(CleanupLease {
+                    project_root: self.project_root.clone(),
                     directory: self.directory_capability.try_clone()?,
                     path: path.clone(),
                     file: Some(receipt.file),

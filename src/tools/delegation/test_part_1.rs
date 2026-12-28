@@ -1129,6 +1129,41 @@ fn terminal_scope_retirement_retries_after_merge_status_advances() {
         .exists());
 }
 
+/// The supervisor saved the result but could not remove its cleanup lease.
+#[test]
+fn a_finished_subagent_with_a_leftover_lease_can_be_read_and_listed() {
+    for listed_first in [false, true] {
+        let root = tempfile::tempdir().expect("root");
+        let id = "sub-leftover-lease";
+        let (proof, cleanup_lease) =
+            install_completed_process_scope_with_live_lease(root.path(), id, 7006);
+        drop(cleanup_lease);
+        let owner_lease = uuid::Uuid::new_v4().to_string();
+        let mut record = terminal_record_fixture(root.path(), id, 7006, &owner_lease, &proof);
+        record.result.as_mut().expect("result")["last_message"] = json!("the summary");
+        write_subagent_record(root.path(), &record).expect("terminal record");
+
+        for list in [listed_first, !listed_first] {
+            let shown = if list {
+                json!(list_subagents(root.path()).expect("list"))
+            } else {
+                json!(get_subagent_record(root.path(), id).expect("get"))
+            };
+            let shown = shown.to_string();
+            assert!(shown.contains("completed"), "{shown}");
+            assert!(list || shown.contains("the summary"), "{shown}");
+        }
+        assert_eq!(
+            std::fs::read_dir(
+                crate::paths::NibPaths::project_state(root.path()).join("process-scopes")
+            )
+            .expect("scopes")
+            .count(),
+            0
+        );
+    }
+}
+
 #[test]
 fn terminal_scope_retirement_authority_survives_every_supported_status_shape() {
     let root = tempfile::tempdir().expect("root");

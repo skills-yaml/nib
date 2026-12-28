@@ -116,18 +116,19 @@ async fn legacy_running_subagent_cancellation_is_explicitly_unresolved() {
 
 fn git_repository() -> TempDir {
     let directory = tempdir().expect("tempdir");
-    git(directory.path(), &["init", "-q"]);
-    git(
-        directory.path(),
-        &["config", "user.email", "nib-tests@example.invalid"],
-    );
-    git(directory.path(), &["config", "user.name", "nib tests"]);
-    git(directory.path(), &["config", "core.autocrlf", "false"]);
-    std::fs::write(directory.path().join(".gitignore"), ".nib/\n").expect("gitignore");
-    std::fs::write(directory.path().join("README.md"), "fixture\n").expect("fixture");
-    git(directory.path(), &["add", ".gitignore", "README.md"]);
-    git(directory.path(), &["commit", "-qm", "initial"]);
+    initialize_git_repository(directory.path());
     directory
+}
+
+fn initialize_git_repository(root: &Path) {
+    git(root, &["init", "-q"]);
+    git(root, &["config", "user.email", "nib-tests@example.invalid"]);
+    git(root, &["config", "user.name", "nib tests"]);
+    git(root, &["config", "core.autocrlf", "false"]);
+    std::fs::write(root.join(".gitignore"), ".nib/\n").expect("gitignore");
+    std::fs::write(root.join("README.md"), "fixture\n").expect("fixture");
+    git(root, &["add", ".gitignore", "README.md"]);
+    git(root, &["commit", "-qm", "initial"]);
 }
 
 fn git_repository_without_ignore() -> TempDir {
@@ -516,6 +517,28 @@ async fn spawned_subagents_reach_durable_completed_and_failed_results_without_st
 }
 
 #[cfg(target_os = "linux")]
+#[tokio::test]
+async fn subagents_that_finish_together_keep_their_results() {
+    let root = git_repository();
+    let ids: Vec<String> = (0..4)
+        .map(|_| {
+            let started = spawn_subagent(
+                &json!({"prompt": "explore the project", "max_steps": 20}),
+                root.path(),
+            )
+            .expect("spawn");
+            started["subagent_id"].as_str().expect("id").to_string()
+        })
+        .collect();
+
+    for id in &ids {
+        let record = wait_for_terminal_record(root.path(), id).await;
+        assert_eq!(record.status, "completed", "{record:#?}");
+        assert_eq!(record.result.as_ref().unwrap()["outcome"], "completed");
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn assert_policy_denial_reconciled(record: &SubagentRecord, child: &nib::session::Session) {
     let result = record.result.as_ref().expect("failed child result");
     assert_eq!(result["outcome"], "tool_execution_failed");
@@ -831,7 +854,7 @@ async fn destructive_verification_requires_its_own_approval() {
     assert!(!result.success);
     assert!(worktree.path.join("result.txt").is_file());
     let record = get_subagent_record(root.path(), "sub-approval").expect("record");
-    assert_eq!(record.status, "verification_failed");
+    assert_eq!(record.status, "verification_failed", "{:?}", result.error);
     let evidence = record.verification.as_ref().expect("evidence");
     assert!(!evidence.approval_granted);
     assert_eq!(evidence.approval_source.as_deref(), Some("denied"));
@@ -872,7 +895,7 @@ async fn verification_honors_terminal_backend_and_persists_failure_evidence() {
     assert!(!result.success);
     assert!(!worktree.path.join("escaped.txt").exists());
     let record = get_subagent_record(root.path(), "sub-backend").expect("record");
-    assert_eq!(record.status, "verification_failed");
+    assert_eq!(record.status, "verification_failed", "{:?}", result.error);
     let evidence = record.verification.as_ref().expect("failure evidence");
     assert_eq!(evidence.configured_provider, "internal");
     assert_eq!(evidence.sandbox_profile, "internal");
@@ -984,7 +1007,14 @@ async fn dirty_parent_is_preserved_and_retry_succeeds_after_user_cleans_it() {
     .await;
 
     assert!(!rejected.success);
-    assert!(rejected.error.as_deref().unwrap().contains("must be clean"));
+    assert!(
+        rejected
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("must be clean")),
+        "{:?}",
+        rejected.error
+    );
     assert_eq!(git_stdout(root.path(), &["rev-parse", "HEAD"]), head);
     assert_eq!(
         std::fs::read_to_string(root.path().join("user-draft.txt")).unwrap(),
@@ -1190,11 +1220,14 @@ async fn conflicting_merge_aborts_cleanly_and_remains_retryable() {
     .await;
 
     assert!(!conflicted.success);
-    assert!(conflicted
-        .error
-        .as_deref()
-        .unwrap()
-        .contains("retry is allowed"));
+    assert!(
+        conflicted
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("retry is allowed")),
+        "{:?}",
+        conflicted.error
+    );
     assert_eq!(
         git_stdout(root.path(), &["rev-parse", "HEAD"]),
         premerge_head
@@ -1577,22 +1610,72 @@ async fn missing_pending_worktree_fails_closed_until_commit_is_integrated() {
 #[tokio::test]
 async fn branch_cleanup_failure_retains_merge_evidence_and_retries_after_lock_release() {
     let root = git_repository();
-    let worktree = Worktree::create(root.path(), "sub-cleanup").expect("worktree");
+    merge_with_failed_branch_cleanup_and_retry(root.path()).await;
+}
+
+/// The state folder of a project named `flask` is `flask-<hash>`, which looks
+/// like a secret in the saved verification output.
+#[tokio::test]
+async fn merge_succeeds_when_the_state_folder_looks_like_a_secret() {
+    let directory = tempdir().expect("tempdir");
+    let root = directory.path().join("flask");
+    std::fs::create_dir(&root).expect("project folder");
+    initialize_git_repository(&root);
+
+    let pending = merge_with_failed_branch_cleanup_and_retry(&root).await;
+
+    assert_verification_cwd_is_redacted(&pending);
+}
+
+/// Worktrees of older versions are in `<project>/.nib`, so the project's own
+/// name is part of their path.
+#[tokio::test]
+async fn merge_succeeds_when_the_project_path_looks_like_a_secret() {
+    let directory = tempdir().expect("tempdir");
+    let root = directory.path().join("task-manager");
+    std::fs::create_dir(&root).expect("project folder");
+    initialize_git_repository(&root);
+    // State of an older version keeps new worktrees in the project.
+    std::fs::create_dir_all(root.join(".nib/plans")).expect("legacy state");
+
+    let pending = merge_with_failed_branch_cleanup_and_retry(&root).await;
+
+    let project = root.canonicalize().expect("canonical project");
+    assert!(
+        pending
+            .worktree_path
+            .starts_with(project.join(".nib/worktrees")),
+        "{:?}",
+        pending.worktree_path
+    );
+    assert_verification_cwd_is_redacted(&pending);
+}
+
+fn assert_verification_cwd_is_redacted(record: &SubagentRecord) {
+    let verification = record.verification.as_ref().expect("saved verification");
+    let cwd = verification.output.as_ref().expect("terminal output")["cwd"]
+        .as_str()
+        .expect("terminal cwd");
+    assert!(cwd.contains("[REDACTED]"), "{cwd}");
+}
+
+/// Merges while the branch cannot be deleted, then again once it can. Returns
+/// the record saved after the first merge.
+async fn merge_with_failed_branch_cleanup_and_retry(root: &Path) -> SubagentRecord {
+    let worktree = Worktree::create(root, "sub-cleanup").expect("worktree");
     std::fs::write(worktree.path.join("cleanup.txt"), "integrated\n").expect("result");
     git(&worktree.path, &["add", "cleanup.txt"]);
     git(&worktree.path, &["commit", "-qm", "cleanup fixture"]);
-    completed_record(root.path(), "sub-cleanup", &worktree);
-    let branch_lock = root
-        .path()
-        .join(".git/refs/heads/nib/subagent/sub-cleanup.lock");
+    completed_record(root, "sub-cleanup", &worktree);
+    let branch_lock = root.join(".git/refs/heads/nib/subagent/sub-cleanup.lock");
     std::fs::write(&branch_lock, b"locked\n").expect("branch lock");
-    let store = SessionStore::for_project(root.path()).expect("session store");
+    let store = SessionStore::for_project(root).expect("session store");
     store.create_session_with_id("parent-cleanup");
-    let mut executor = merge_executor(root.path(), store);
+    let mut executor = merge_executor(root, store);
 
     let failed = execute_merge(
         &mut executor,
-        root.path(),
+        root,
         "parent-cleanup",
         "sub-cleanup",
         "test -f cleanup.txt",
@@ -1600,9 +1683,17 @@ async fn branch_cleanup_failure_retains_merge_evidence_and_retries_after_lock_re
     .await;
 
     assert!(!failed.success);
-    assert!(root.path().join("cleanup.txt").is_file());
+    let pending = get_subagent_record(root, "sub-cleanup").expect("record after the failed merge");
+    assert!(
+        root.join("cleanup.txt").is_file(),
+        "the merge stopped before its commit: {:?}; project: {}; status: {}; record error: {:?}; verification: {:?}",
+        failed.error,
+        root.display(),
+        pending.status,
+        pending.error,
+        pending.verification
+    );
     assert!(!worktree.path.exists());
-    let pending = get_subagent_record(root.path(), "sub-cleanup").expect("pending record");
     assert_eq!(pending.status, "merge_pending");
     assert!(
         pending.error.as_deref().is_some_and(|error| error
@@ -1618,7 +1709,7 @@ async fn branch_cleanup_failure_retains_merge_evidence_and_retries_after_lock_re
     std::fs::remove_file(&branch_lock).expect("release branch lock");
     let retried = execute_merge(
         &mut executor,
-        root.path(),
+        root,
         "parent-cleanup",
         "sub-cleanup",
         "test -f cleanup.txt",
@@ -1627,11 +1718,12 @@ async fn branch_cleanup_failure_retains_merge_evidence_and_retries_after_lock_re
 
     assert!(retried.success, "{:?}", retried.error);
     assert_eq!(
-        get_subagent_record(root.path(), "sub-cleanup")
+        get_subagent_record(root, "sub-cleanup")
             .expect("merged record")
             .status,
         "merged"
     );
+    pending
 }
 
 #[tokio::test]

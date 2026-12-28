@@ -2,7 +2,7 @@
 
 State: test
 Primary Feature: tools-sandbox
-Status Rationale: Confirmed shared development merge 5b363afc93c8e7b297e72775a8d2640960ec9e20 via PR #88 on 2026-12-27, pinned to independently reviewed head 3af063f with an identical tree; hosted Linux/macOS CI passed; patch 0.8.1 (nib-session-posture) applied once; development publication of 0.8.1 verified at 5b363af; AC-6 met on 2026-12-28 by CI run 52196160798 of 3cf6037, which contains this change; main delivery remains pending.
+Status Rationale: Confirmed shared development merge 5b363afc93c8e7b297e72775a8d2640960ec9e20 via PR #88 on 2026-12-27, pinned to independently reviewed head 3af063f with an identical tree; hosted Linux/macOS CI passed; patch 0.8.1 (nib-session-posture) applied once; development publication of 0.8.1 verified at 5b363af; AC-6 met on 2026-12-28 by CI run 52196160798 of 3cf6037, which contains this change; main delivery remains pending and is blocked by the Linux test failure that T103 fixes.
 
 ## Problem and Outcome
 

@@ -1379,9 +1379,12 @@ pub(crate) struct PendingMergeIntent {
     pub(crate) active_merge_base: Option<String>,
 }
 
+/// `terminal_cwd` is where the command really ran. The `cwd` in the evidence is
+/// redacted: it may name no folder, and two folders can look the same.
 pub(crate) fn validate_verification_evidence(
     command: &str,
     evidence: &VerificationEvidence,
+    terminal_cwd: Option<&Path>,
     expected_worktree: &Path,
     allow_session_worktree: bool,
 ) -> Result<(), String> {
@@ -1414,18 +1417,15 @@ pub(crate) fn validate_verification_evidence(
                 "successful verification evidence has inconsistent terminal output".to_string(),
             );
         }
-        let output_cwd = output
-            .get("cwd")
-            .and_then(Value::as_str)
-            .map(PathBuf::from)
+        let terminal_cwd = terminal_cwd
             .ok_or("successful verification evidence is missing terminal cwd")?
             .canonicalize()
             .map_err(|error| format!("verification terminal cwd is unavailable: {error}"))?;
         let allowed_session_root = crate::paths::NibPaths::session_worktrees(&expected_worktree);
         let isolated_session_worktree = allow_session_worktree
-            && output_cwd.starts_with(&allowed_session_root)
-            && crate::fs_security::verify_directory_without_symlinks(&output_cwd).is_ok();
-        if output_cwd != expected_worktree && !isolated_session_worktree {
+            && terminal_cwd.starts_with(&allowed_session_root)
+            && crate::fs_security::verify_directory_without_symlinks(&terminal_cwd).is_ok();
+        if terminal_cwd != expected_worktree && !isolated_session_worktree {
             return Err("verification terminal executed outside the subagent worktree".to_string());
         }
     }

@@ -252,6 +252,8 @@ pub(crate) fn process_scope_directory_usage_with_limits_until(
             .to_str()
             .ok_or_else(|| "managed-process state contains a non-UTF-8 filename".to_string())?;
         let path = directory.path().join(&name);
+        #[cfg(test)]
+        super::tests::lease_tests::before_scan_open(&path);
         let file = directory.open_read(&path)?;
         let length = file
             .metadata()
@@ -1021,6 +1023,40 @@ pub(crate) fn recover_cleanup_lease_deletion_until(
         Err(std::fs::TryLockError::Error(error)) => Err(format!(
             "failed to inspect quarantined managed-process cleanup lease {}: {error}",
             quarantine.display()
+        )),
+    }
+}
+
+/// Removes the lease of a completed scope whose supervisor ended before it
+/// could. The caller holds the store lock and has checked the proof.
+pub(crate) fn remove_ended_cleanup_lease(
+    directory: &crate::daemons::state::StableDirectory,
+    path: &Path,
+    scope: &ProcessScopeRecord,
+    namespace_guard: impl FnMut() -> Result<(), String>,
+) -> Result<(), String> {
+    let file = directory.open_read_write(path)?;
+    let observed: CleanupLeaseRecord = read_bounded_json(&file, path)?;
+    validate_cleanup_lease_record(&observed)?;
+    if observed.scope_id != scope.scope_id
+        || observed.execution_generation != scope.execution_generation
+        || observed.cleanup_lease_id != scope.cleanup_lease_id
+    {
+        return Err("managed-process cleanup lease belongs to another generation".to_string());
+    }
+    match try_cleanup_lease_lock(&file) {
+        Ok(()) => directory.remove_file_if_matches_with_guard(
+            path,
+            &file,
+            CLEANUP_LEASE_DELETE_PREFIX,
+            namespace_guard,
+        ),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            Err("managed-process scope cannot retire while its cleanup lease exists".to_string())
+        }
+        Err(std::fs::TryLockError::Error(error)) => Err(format!(
+            "failed to inspect managed-process cleanup lease {}: {error}",
+            path.display()
         )),
     }
 }

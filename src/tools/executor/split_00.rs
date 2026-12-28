@@ -842,4 +842,8 @@ pub struct ToolExecutor {
     pub(crate) defer_background_start: bool,
     pub(crate) terminal_output_callback: Option<core::TerminalOutputCallback>,
     pub(crate) cancellation: Option<crate::agent::CancellationSignal>,
+    /// Where the last call ran its terminal command, or `None` for any other
+    /// call. The `cwd` of a tool result is redacted and can name a folder that
+    /// does not exist, so checks use this path. Never save or show it.
+    pub(crate) last_terminal_cwd: Option<PathBuf>,
 }
