@@ -350,6 +350,7 @@ pub(crate) async fn run_agent_loop_inner(
         );
         match maintenance {
             Ok(Some(report)) => record_curator_tool_call(
+                &executor,
                 &store,
                 session_id,
                 profile.id(),
@@ -361,6 +362,7 @@ pub(crate) async fn run_agent_loop_inner(
             Ok(None) => {}
             Err(error) => {
                 record_curator_tool_call(
+                    &executor,
                     &store,
                     session_id,
                     profile.id(),
@@ -444,7 +446,11 @@ pub(crate) async fn run_agent_loop_inner(
                 session_id,
                 &normalized_goal,
                 "initial_resolution",
-                format!("required project instructions are unavailable: {error}"),
+                InstructionContextError::new(
+                    &executor,
+                    "required project instructions are unavailable",
+                    &error,
+                ),
                 &cfg.stream_tx,
             )
             .await;
@@ -459,7 +465,11 @@ pub(crate) async fn run_agent_loop_inner(
                     session_id,
                     &normalized_goal,
                     "initial_resolution",
-                    format!("required project instructions are unavailable: {error}"),
+                    InstructionContextError::new(
+                        &executor,
+                        "required project instructions are unavailable",
+                        &error,
+                    ),
                     &cfg.stream_tx,
                 )
                 .await;
@@ -772,9 +782,11 @@ pub(crate) async fn run_agent_loop_inner(
                                 .map_err(|error| error.to_string())?;
                         }
                         Err(error) => {
-                            let error = format!(
-                            "required project instructions cannot fit the planning request: {error}"
-                        );
+                            let error = InstructionContextError::new(
+                                &executor,
+                                "required project instructions cannot fit the planning request",
+                                &error,
+                            );
                             persist_instruction_context_block(
                                 &store,
                                 session_id,
@@ -783,8 +795,7 @@ pub(crate) async fn run_agent_loop_inner(
                                 "planning_prompt_fit",
                                 &error,
                             )?;
-                            instruction_context_detail =
-                                Some(instruction_context_user_message(&error));
+                            instruction_context_detail = Some(error.user_message());
                             reconciliation_reason = Some("instruction_context_missing".to_string());
                             state = transition_state(
                                 &store,
@@ -1094,36 +1105,38 @@ pub(crate) async fn run_agent_loop_inner(
                 }
             }
             AgentState::BuildContext => {
-                let refreshed = match instruction_resolver
-                    .resolve_for_scopes(instruction_scopes.iter())
-                {
-                    Ok(refreshed) => refreshed,
-                    Err(error) => {
-                        let error =
-                            format!("required project instructions are unavailable: {error}");
-                        persist_instruction_context_block(
-                            &store,
-                            session_id,
-                            active_plan_id.as_deref(),
-                            &normalized_goal,
-                            "refresh",
-                            &error,
-                        )?;
-                        instruction_context_detail = Some(instruction_context_user_message(&error));
-                        reconciliation_reason = Some("instruction_context_missing".to_string());
-                        state = transition_state(
-                            &store,
-                            session_id,
-                            state,
-                            AgentState::Reconciliation,
-                            &mut trace,
-                            &mut transition_count,
-                            &cfg.stream_tx,
-                        )
-                        .await?;
-                        continue;
-                    }
-                };
+                let refreshed =
+                    match instruction_resolver.resolve_for_scopes(instruction_scopes.iter()) {
+                        Ok(refreshed) => refreshed,
+                        Err(error) => {
+                            let error = InstructionContextError::new(
+                                &executor,
+                                "required project instructions are unavailable",
+                                &error,
+                            );
+                            persist_instruction_context_block(
+                                &store,
+                                session_id,
+                                active_plan_id.as_deref(),
+                                &normalized_goal,
+                                "refresh",
+                                &error,
+                            )?;
+                            instruction_context_detail = Some(error.user_message());
+                            reconciliation_reason = Some("instruction_context_missing".to_string());
+                            state = transition_state(
+                                &store,
+                                session_id,
+                                state,
+                                AgentState::Reconciliation,
+                                &mut trace,
+                                &mut transition_count,
+                                &cfg.stream_tx,
+                            )
+                            .await?;
+                            continue;
+                        }
+                    };
                 if refreshed.identity != instruction_identity {
                     let previous_identity =
                         std::mem::replace(&mut instruction_identity, refreshed.identity.clone());
@@ -1474,9 +1487,11 @@ pub(crate) async fn run_agent_loop_inner(
                             }) {
                                 Ok(bounded) => bounded,
                                 Err(error) => {
-                                    let error = format!(
-                                    "required project instructions cannot fit the runtime request: {error}"
-                                );
+                                    let error = InstructionContextError::new(
+                                        &executor,
+                                        "required project instructions cannot fit the runtime request",
+                                        &error,
+                                    );
                                     persist_instruction_context_block(
                                         &store,
                                         session_id,
@@ -1485,8 +1500,7 @@ pub(crate) async fn run_agent_loop_inner(
                                         "runtime_prompt_fit",
                                         &error,
                                     )?;
-                                    instruction_context_detail =
-                                        Some(instruction_context_user_message(&error));
+                                    instruction_context_detail = Some(error.user_message());
                                     reconciliation_reason =
                                         Some("instruction_context_missing".to_string());
                                     state = transition_state(

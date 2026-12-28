@@ -1131,6 +1131,9 @@ Content:
 Plan checks take their folder from `ToolExecutor::last_worktree`, which must match the
 redacted folder in the audited call. The check and the changed files record save the real
 path, because both are compared with files later. A path that contains a configured secret
-is never saved: a passed check is refused and the changed files are unknown. A path that
-only looks like a secret may be saved there and as the project root in `run_started`;
-other events and displayed text show it redacted.
+is not saved in the session: a passed check is refused and the changed files are unknown.
+A path that only looks like a secret may be saved there and as the project root in
+`run_started`; other events and displayed text show it redacted. Errors about project
+instructions are saved and shown only as `InstructionContextError`, which redacts them when
+it is created. Limits: nib's own state files contain the folder name, because nib finds the
+project by it, and errors of timers are not redacted yet (T108).

@@ -1633,11 +1633,7 @@ impl AgentRunSummary {
                 .as_deref()
                 .filter(|message| message.contains("Project instructions could not be loaded"))
                 .map(str::to_string)
-                .unwrap_or_else(|| {
-                    instruction_context_user_message(
-                        "required project instructions are unavailable",
-                    )
-                });
+                .unwrap_or_else(|| InstructionContextError::unspecified().user_message());
             return Some(format!("{body}\nSession: {}", self.session_id));
         }
         self.failure.as_ref().map_or_else(
@@ -1672,8 +1668,27 @@ impl AgentRunSummary {
     }
 }
 
-pub(crate) fn instruction_context_user_message(error: &str) -> String {
-    format!(
-        "Project instructions could not be loaded, so this run stopped before dependent work.\n{error}\nRestore readable project instructions within the size limit, or increase llm.context_length, then retry the same plan."
-    )
+/// Why project instructions could not be used, ready to save and show. The
+/// original error can contain the project path, so it is redacted here.
+pub(crate) struct InstructionContextError(String);
+
+impl InstructionContextError {
+    pub(crate) fn new(executor: &ToolExecutor, context: &str, error: &str) -> Self {
+        Self(executor.redact_text(&format!("{context}: {error}")))
+    }
+
+    pub(crate) fn unspecified() -> Self {
+        Self("required project instructions are unavailable".to_string())
+    }
+
+    pub(crate) fn text(&self) -> &str {
+        &self.0
+    }
+
+    pub(crate) fn user_message(&self) -> String {
+        format!(
+            "Project instructions could not be loaded, so this run stopped before dependent work.\n{}\nRestore readable project instructions within the size limit, or increase llm.context_length, then retry the same plan.",
+            self.0
+        )
+    }
 }

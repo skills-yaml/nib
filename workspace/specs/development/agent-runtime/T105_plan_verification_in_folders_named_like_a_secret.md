@@ -37,13 +37,24 @@ and they stay as strict as they are now.
 - Do the same for the changed files in the record of a run.
 - Keep the path redacted in displayed text, in the event of a finished check and in the
   recorded folder of a tool call.
-- Never save a path that contains a configured secret. The check then fails with a clear
-  message, and the changed files are listed as unknown.
+- A run of the agent loop never saves a path that contains a configured secret in the
+  session. The check then fails with a clear message, and the changed files are listed as
+  unknown.
 
 ### Non-Goals
 
 - Changing the secret pattern or what is redacted in tool output.
 - Subagent merges, which T104 covers.
+
+### Known Limits
+
+- nib's own state files still contain the name of the project folder, because nib finds the
+  project by it: the name of the state folder, the session keys in `nib.db`, `project.toml`,
+  `state.toml`, the checkpoint index, and the ownership and `.git` files of worktrees.
+- Errors of timers are saved in the session without this redaction. They can contain the
+  path of the state folder when nib's own files are damaged. See
+  [T108](../../backlog/tools-sandbox/T108_redact_timer_errors_in_sessions.md).
+- Sessions saved by an older version keep what they already contain.
 
 ## Acceptance Criteria
 
@@ -53,7 +64,7 @@ and they stay as strict as they are now.
 | AC-2 | A check is still refused or marked stale in every case in which it is today. | Existing verification tests, with every assertion kept. |
 | AC-3 | Displayed text, the event of a finished check and the recorded folder of a tool call stay redacted. | Tests of the saved session and of the displayed text. |
 | AC-4 | The record of a run lists the changed files in `task-manager`. | Test that fails before the change. |
-| AC-5 | A project path that contains a configured secret is not saved in the session; the check is refused with a clear message, and the changed files are unknown. | Tests with a configured secret in the folder name. |
+| AC-5 | What a run of the agent loop saves in the session does not contain a project path that holds a configured secret; the check is refused with a clear message, and the changed files are unknown. Errors of timers are not covered; see Known Limits. | Tests with a configured secret in the folder name, including unreadable project instructions at the start and during a run. |
 | AC-6 | A session saved by an older version, with a redacted folder, is never treated as verified. | Unit tests. |
 | AC-7 | The full gates pass, including Windows before main delivery. | `task verify` and hosted CI. |
 
@@ -73,12 +84,19 @@ Recorded 2026-12-28 on Linux, before review:
   a separate worktree. It found two events that saved such a path before this change:
   `run_started`, which now leaves it out, and `instruction_context_rebound`, which is now
   redacted.
+  Review found another case: when project instructions could not be read, the error with the
+  project path was saved in two events, the plan step and the session's messages. The error
+  is now redacted before it is saved or shown. Tests cover the start of a run, a change
+  during a run and a new worktree. The errors of automatic maintenance (tested) and of a
+  background task that does not start (not tested) are redacted too. A passed `grep` check
+  in such a folder is also refused.
 - **AC-6:** a check or a change record with a redacted folder makes the check stale, or
   makes it cover the whole folder.
 
 ## Affected Areas
 
-`src/agent/loop/` (`verify.rs`, `inner_exec.rs`, `workspace_record.rs`, `entry.rs`),
+`src/agent/loop/` (`verify.rs`, `inner.rs`, `inner_exec.rs`, `finish.rs`, `support.rs`,
+`workspace_record.rs`, `entry.rs`),
 `src/tools/executor/`, their tests, and `tests/test_runtime_e2e.rs`.
 
 ## Implementation Plan
@@ -131,3 +149,6 @@ Rationale: The rule for saving a real folder path is recorded in
   reservation.
 - **2026-12-28:** Moved to development. The in-place case and the changed files case were
   reproduced, so both stay in scope. Patch 0.8.4 reserved and applied once.
+- **2026-12-28:** Security review of `bef7276` requested one change: errors about project
+  instructions saved the project path. AC-5 now says what it covers, and T108 was created for
+  the errors of timers.

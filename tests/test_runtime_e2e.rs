@@ -1642,6 +1642,164 @@ async fn a_folder_that_contains_a_configured_secret_is_never_saved() {
     }
 }
 
+/// A run in `app-fixture-key` that stops at `stage` because its instructions
+/// cannot be used. The reason stays readable; the folder is not saved or shown.
+fn assert_instruction_failure_hides_the_folder(
+    result: &(
+        Result<AgentRunSummary, String>,
+        Session,
+        Vec<Value>,
+        Vec<StreamEvent>,
+    ),
+    stage: &str,
+    reason: &str,
+) {
+    let (summary, persisted, _, events) = result;
+    let summary = summary.as_ref().expect("reconciled run");
+    assert_eq!(summary.outcome, "instruction_context_missing");
+    let stages = persisted
+        .events
+        .iter()
+        .filter(|event| event.kind == "instruction_context_missing")
+        .map(|event| event.details["stage"].as_str().expect("stage"))
+        .collect::<Vec<_>>();
+    assert_eq!(stages, [stage]);
+    let message = summary.last_message.as_deref().expect("message");
+    assert!(message.contains("AGENTS.md"), "{message}");
+    assert!(message.contains(reason), "{message}");
+    let saved = serde_json::to_string(persisted).expect("saved session");
+    assert!(!saved.contains("fixture-key"), "{saved}");
+    assert!(!format!("{summary:?}").contains("fixture-key"));
+    assert!(!format!("{events:?}").contains("fixture-key"));
+}
+
+#[tokio::test]
+async fn unreadable_instructions_at_the_start_never_save_a_configured_secret() {
+    let (_directory, root) = named_git_repository("app-fixture-key");
+    std::fs::write(root.join("AGENTS.md"), b"\xff\xfe").expect("invalid instructions");
+    let result = try_run_failure_fixture_with_goal(
+        &root,
+        Vec::new(),
+        None,
+        Vec::new(),
+        16,
+        None,
+        "resourceful failure fixture",
+    )
+    .await;
+    assert_instruction_failure_hides_the_folder(&result, "initial_resolution", "UTF-8");
+}
+
+#[tokio::test]
+async fn unreadable_instructions_after_a_change_never_save_a_configured_secret() {
+    let (_directory, root) = named_git_repository("app-fixture-key");
+    use_worktree_sessions(&root);
+    let oversized = "x".repeat(64 * 1024 + 1);
+    let patch = format!(
+        "--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -1 +1 @@\n-Runtime fixture rule: preserve the physical verification record.\n+{oversized}\n"
+    );
+    let result = try_run_failure_fixture_with_goal(
+        &root,
+        vec![failure_fixture_tool_turn(
+            "oversize-worktree-instructions",
+            vec![
+                ("read_file", json!({"path": "AGENTS.md"})),
+                ("apply_patch", json!({"patch": patch, "dry_run": false})),
+            ],
+        )],
+        None,
+        Vec::new(),
+        16,
+        Some(Arc::new(ApproveInteractively)),
+        "resourceful failure fixture",
+    )
+    .await;
+    assert_instruction_failure_hides_the_folder(&result, "refresh", "limit");
+}
+
+#[tokio::test]
+async fn unreadable_instructions_in_a_new_worktree_never_save_a_configured_secret() {
+    let (_directory, root) = named_git_repository("app-fixture-key");
+    use_worktree_sessions(&root);
+    std::fs::write(root.join("AGENTS.md"), b"\xff\xfe").expect("invalid instructions");
+    git(&root, &["commit", "-qam", "invalid instructions"]);
+    // Valid in the project folder; the worktree gets the committed file.
+    std::fs::write(root.join("AGENTS.md"), "Valid rule.\n").expect("valid instructions");
+    let result = try_run_failure_fixture_with_goal(
+        &root,
+        vec![failure_fixture_tool_turn(
+            "first-command",
+            vec![(
+                "run_terminal",
+                json!({"command": "true", "affected_paths": ["."]}),
+            )],
+        )],
+        None,
+        Vec::new(),
+        16,
+        None,
+        "resourceful failure fixture",
+    )
+    .await;
+    assert_instruction_failure_hides_the_folder(&result, "tool_scope", "UTF-8");
+    let tool_message = result
+        .1
+        .messages
+        .iter()
+        .find(|message| message.role == "tool")
+        .expect("saved tool message");
+    assert!(tool_message.content.contains("UTF-8"));
+}
+
+#[tokio::test]
+async fn a_passed_grep_check_in_a_folder_with_a_configured_secret_is_refused() {
+    for worktree in [false, true] {
+        let (_directory, root) = named_git_repository("app-fixture-key");
+        if worktree {
+            use_worktree_sessions(&root);
+        }
+        let obligation = VerificationObligation::pending_tool(
+            "absence-check",
+            "prove the forbidden marker is absent",
+            vec!["note.txt".to_string()],
+            "grep",
+            json!({"pattern": "forbidden-marker", "path": "note.txt"}),
+            VerificationExpectedOutcome::ProbeMiss,
+        )
+        .expect("valid typed absence contract");
+        let (summary, persisted, _, _) = try_run_failure_fixture_with_goal(
+            &root,
+            vec![
+                failure_fixture_tool_turn(
+                    "absence-probe",
+                    vec![(
+                        "grep",
+                        json!({
+                            "pattern": "forbidden-marker",
+                            "path": "note.txt",
+                            "verification_id": "absence-check"
+                        }),
+                    )],
+                ),
+                failure_fixture_text_turn(),
+            ],
+            None,
+            vec![obligation],
+            16,
+            None,
+            "resourceful failure fixture",
+        )
+        .await;
+        let error = summary.expect_err("the check cannot be recorded");
+        assert!(error.contains("contains a configured secret"), "{error}");
+        let check = &persisted.plan.as_ref().expect("plan").steps[0].verification_obligations[0];
+        assert_ne!(check.status, VerificationStatus::Passed);
+        assert_eq!(check.worktree_identity, None);
+        let saved = serde_json::to_string(&persisted).expect("saved session");
+        assert!(!saved.contains("fixture-key"), "{saved}");
+    }
+}
+
 #[tokio::test]
 async fn unknown_verification_binding_is_rejected_before_tool_side_effects() {
     let root = git_repository();

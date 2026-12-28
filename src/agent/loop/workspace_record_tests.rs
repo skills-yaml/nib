@@ -461,3 +461,43 @@ fn a_checked_folder_must_match_the_recorded_call() {
     executor.last_worktree = Some(root.clone());
     assert!(CheckedFolder::of_last_call(&executor, Some(&shown), &root).is_ok());
 }
+
+#[test]
+fn maintenance_errors_never_save_a_configured_secret() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = SessionStore::new(directory.path());
+    let session = store.create_session_with_id("maintenance");
+    let executor = ToolExecutor::new(
+        directory.path().to_path_buf(),
+        crate::config::ExecutionConfig::default(),
+    )
+    .with_sensitive_values(["fixture-key".to_string()]);
+    let error = "failed to load /state/app-fixture-key/sessions/a.json: invalid".to_string();
+    let report = crate::daemons::curator::CuratorReport {
+        errors: vec![error.clone()],
+        ..Default::default()
+    };
+    let mut config = crate::config::NibConfig::default();
+    config.execution.boundaries.allow_write = vec!["/work/app-fixture-key/out".to_string()];
+    for (report, error) in [(None, Some(error.as_str())), (Some(&report), None)] {
+        record_curator_tool_call(
+            &executor,
+            &store,
+            &session.id,
+            "default",
+            &config,
+            report,
+            error,
+            0.0,
+        )
+        .unwrap();
+    }
+    let session = store.load_result(&session.id).unwrap().unwrap();
+    assert_eq!(session.tool_calls.len(), 2);
+    for record in &session.tool_calls {
+        let saved = serde_json::to_string(record).unwrap();
+        assert!(!saved.contains("fixture-key"), "{saved}");
+        assert!(saved.contains("a.json: invalid"), "{saved}");
+        assert!(saved.contains("[REDACTED]/out"), "{saved}");
+    }
+}
