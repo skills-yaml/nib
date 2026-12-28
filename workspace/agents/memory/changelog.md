@@ -1151,3 +1151,16 @@ Content:
 
 Recorded in `decisions.md` when the real folder of a plan check is saved. T105 is in
 `development`.
+
+## 2026-12-28 - T106: one subagent never fails the whole list
+
+- Type: decision
+- Source: T106
+- Confidence: high
+- Review: independent review of the lease check before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` how the subagent list treats a subagent that no running nib
+manages, and which lease files are kept. T106 is in `development`.

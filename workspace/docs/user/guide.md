@@ -1672,6 +1672,13 @@ availability separately from direct terminal fallback. Durable background termin
 jobs, schedules, and nested subagents are rejected inside a foreground scope; top-level
 durable tasks retain their separate persisted worker ownership.
 
+If nib ends while a subagent runs, the subagent can stay `running` for a moment while its
+processes are stopped; the list then says that no running nib manages it. When nib cannot
+prove that the processes have ended, the subagent stays `running` with the outcome
+`recovery_required`, and its entry names its worktree and branch. nib removes neither, so
+you can take over the work with Git. Such a subagent cannot be cancelled. All other
+subagents are listed as usual.
+
 Session compression summarizes old context for the model without deleting the raw
 message audit trail. At agent-run startup, durable cron state determines whether
 profile maintenance is due. The curator can conditionally detach stale sessions,

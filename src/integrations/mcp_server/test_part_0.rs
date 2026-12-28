@@ -319,6 +319,65 @@ async fn nib_get_status_projects_running_subagent_ownership_authority() {
     assert!(!encoded.contains("private-mcp-identity"));
 }
 
+#[tokio::test]
+async fn nib_get_status_works_while_another_subagent_needs_recovery() {
+    let root = tempdir().expect("MCP status project");
+    let config = save_profile_config(root.path());
+    let live_lease = crate::tools::delegation::create_test_subagent_owner_lease(root.path())
+        .expect("live owner lease");
+    let lost_lease = crate::tools::delegation::create_test_subagent_owner_lease(root.path())
+        .expect("lost owner lease");
+    for (id, lease) in [("sub-live", &live_lease), ("sub-lost", &lost_lease)] {
+        crate::tools::delegation::write_subagent_record(
+            root.path(),
+            &crate::tools::delegation::SubagentRecord {
+                id: id.to_string(),
+                parent_session_id: Some("parent".to_string()),
+                child_session_id: id.to_string(),
+                prompt: "MCP recovery fixture".to_string(),
+                status: "running".to_string(),
+                execution_generation: Some(lease.execution_generation()),
+                owner_lease: Some(lease.lease_id().to_string()),
+                worktree_path: root.path().join("worktree"),
+                branch: format!("nib/subagent/{id}"),
+                branch_oid: None,
+                result: None,
+                error: None,
+                verification: None,
+                created_at: chrono::Utc::now(),
+                updated_at: chrono::Utc::now(),
+            },
+        )
+        .expect("running subagent record");
+    }
+    drop(lost_lease);
+
+    for (id, lost) in [("sub-live", false), ("sub-lost", true), ("sub-live", false)] {
+        let response = handle_request(
+            root.path(),
+            &config,
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "tools/call",
+                "params": {"name": "nib_get_status", "arguments": {"session_id": id}},
+            }),
+        )
+        .await
+        .expect("MCP status response");
+        assert_eq!(response["result"]["isError"], false, "{response}");
+        let shown = &response["result"]["structuredContent"];
+        assert_eq!(shown["id"], id, "{response}");
+        assert_eq!(shown["status"], "running", "{response}");
+        assert_eq!(!shown["error"].is_null(), lost, "{response}");
+        assert_eq!(
+            shown["result"]["outcome"] == "recovery_required",
+            lost,
+            "{response}"
+        );
+    }
+}
+
 #[test]
 fn cancellation_classification_covers_all_subagent_aliases_and_effect_boundaries() {
     for name in ["nib_run", "spawn_subagent", "invoke_subagent"] {

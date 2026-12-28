@@ -33,19 +33,28 @@ pub fn list_subagents(project_root: &Path) -> Result<Vec<Value>, String> {
         },
     )?;
     let mut records = Vec::new();
-    let mut running_leases = std::collections::HashSet::new();
+    let mut running_leases = std::collections::HashMap::new();
     for id in record_ids {
         let record = reconcile_subagent_ownership(&project_root, &id)
             .map_err(|error| format!("subagent record must be a regular file: {error}"))?;
         if record.status == "running" {
             if let Some(lease_id) = &record.owner_lease {
-                running_leases.insert(lease_id.clone());
+                running_leases.insert(lease_id.clone(), records.len());
             }
         }
         sync_subagent_task_manager(&record);
         records.push(json!(public_subagent_record(record)));
     }
-    sweep_owner_lease_artifacts(&project_root, &running_leases)?;
+    let leases = running_leases.keys().cloned().collect();
+    for lease_id in sweep_owner_lease_artifacts(&project_root, &leases)? {
+        let shown = &mut records[running_leases[&lease_id]];
+        if shown["error"].is_null() {
+            shown["error"] = json!(format!(
+                "subagent {} is not managed by a running nib at the moment: it may have just ended, or its processes may still be ending. List the subagents again.",
+                shown["id"].as_str().unwrap_or("unknown")
+            ));
+        }
+    }
     records.sort_by(|left, right| {
         left["created_at"]
             .as_str()
@@ -54,10 +63,87 @@ pub fn list_subagents(project_root: &Path) -> Result<Vec<Value>, String> {
     Ok(records)
 }
 
+/// The leases that running records name now, or `None` when a record cannot be
+/// read, is being replaced, or `until` has passed. Call this while holding the
+/// lock of a lease before deleting its files: the nib that creates a lease
+/// holds that lock until its record is saved, so no record can follow later.
+fn current_running_leases(
+    state_directory: &crate::daemons::state::StableDirectory,
+    project_root: &Path,
+    until: Instant,
+) -> Option<std::collections::HashSet<String>> {
+    if Instant::now() >= until {
+        return None;
+    }
+    let records = records_dir(project_root);
+    let mut leases = std::collections::HashSet::new();
+    if state_directory.entry_kind(&records).ok()?.is_none() {
+        return Some(leases);
+    }
+    let directory = state_directory.open_child(&records).ok()?;
+    let mut paths = Vec::new();
+    directory
+        .for_each_entry_bounded(
+            MAX_SUBAGENT_DIRECTORY_ENTRIES,
+            MAX_SUBAGENT_DIRECTORY_NAME_BYTES,
+            |name| {
+                if name.as_encoded_bytes().starts_with(b".nib-subagent-") {
+                    return Err("a subagent record is being replaced".to_string());
+                }
+                let path = records.join(&name);
+                if name != LEGACY_RECORD_LOCK_MIGRATION_RECEIPT
+                    && path.extension().is_some_and(|value| value == "json")
+                {
+                    paths.push(path);
+                }
+                Ok(())
+            },
+        )
+        .ok()?;
+    for path in paths {
+        if Instant::now() >= until {
+            return None;
+        }
+        let record = read_subagent_record_in(&directory, &path).ok()?;
+        if record.status == "running" {
+            leases.extend(record.owner_lease);
+        }
+    }
+    Some(leases)
+}
+
+/// The names that an interrupted deletion gives to the files of a lease.
+fn owner_lease_quarantine_names(
+    project_root: &Path,
+    lease_id: &str,
+) -> Result<[std::ffi::OsString; 2], String> {
+    let name = |path: PathBuf, prefix: &str| {
+        let file_name = path.file_name().unwrap_or_default();
+        crate::daemons::state::deterministic_artifact_name(
+            prefix,
+            file_name.as_encoded_bytes(),
+            ".quarantine",
+        )
+    };
+    Ok([
+        name(
+            owner_lease_path(project_root, lease_id)?,
+            ".nib-subagent-owner-visible-delete-",
+        ),
+        name(
+            owner_lease_anchor_path(project_root, lease_id)?,
+            ".nib-subagent-owner-anchor-delete-",
+        ),
+    ])
+}
+
+/// Removes owner leases that no running record needs. Returns the leases of
+/// `running_leases` that no nib holds. `running_leases` may be out of date, so
+/// the records are read again before anything is deleted.
 pub(crate) fn sweep_owner_lease_artifacts(
     project_root: &Path,
     running_leases: &std::collections::HashSet<String>,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     sweep_owner_lease_artifacts_with_timeout_and_guard(
         project_root,
         running_leases,
@@ -72,7 +158,7 @@ pub(crate) fn sweep_owner_lease_artifacts_with_timeout_and_guard(
     running_leases: &std::collections::HashSet<String>,
     timeout: Duration,
     mut before_namespace_step: impl FnMut() -> Result<(), String>,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     let nib_path = crate::paths::NibPaths::project_state(project_root);
     match std::fs::symlink_metadata(&nib_path) {
         Ok(metadata)
@@ -84,7 +170,7 @@ pub(crate) fn sweep_owner_lease_artifacts_with_timeout_and_guard(
             ));
         }
         Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => {
             return Err(format!(
                 "failed to inspect subagent owner lease namespace: {error}"
@@ -227,6 +313,14 @@ pub(crate) fn sweep_owner_lease_artifacts_with_timeout_and_guard(
 
             let mut lease_ids = lease_ids.into_iter().collect::<Vec<_>>();
             lease_ids.sort();
+            let mut unowned = Vec::new();
+            let mut kept_quarantines = std::collections::HashSet::new();
+            for lease_id in running_leases {
+                kept_quarantines.extend(owner_lease_quarantine_names(project_root, lease_id)?);
+            }
+            // Reading many records again must not use up the time for the rest.
+            let started = Instant::now();
+            let read_until = started + deadline.saturating_duration_since(started) / 2;
             for lease_id in lease_ids {
                 let record_is_running = running_leases.contains(&lease_id);
                 let visible = owner_lease_path(project_root, &lease_id)?;
@@ -257,10 +351,14 @@ pub(crate) fn sweep_owner_lease_artifacts_with_timeout_and_guard(
                 let has_anchor =
                     anchor_state.canonical.is_some() || anchor_state.quarantine.is_some();
                 match authority.try_lock() {
-                    Ok(()) if record_is_running => {
-                        return Err(format!(
-                            "running subagent owner lease is unlocked; artifacts were preserved: {lease_id}"
-                        ));
+                    // The record still needs its lease, so every file stays.
+                    Ok(()) if record_is_running => unowned.push(lease_id),
+                    Ok(())
+                        if current_running_leases(anchor_directory, project_root, read_until)
+                            .is_none_or(|leases| leases.contains(&lease_id)) =>
+                    {
+                        kept_quarantines
+                            .extend(owner_lease_quarantine_names(project_root, &lease_id)?);
                     }
                     Ok(()) => {
                         if let Some(visible_directory) = &visible_directory {
@@ -309,11 +407,26 @@ pub(crate) fn sweep_owner_lease_artifacts_with_timeout_and_guard(
                 let Some(directory) = directory else {
                     continue;
                 };
+                if quarantine
+                    .file_name()
+                    .is_some_and(|name| kept_quarantines.contains(name))
+                {
+                    continue;
+                }
                 if !directory.path_exists(quarantine)? {
                     continue;
                 }
                 let file = directory.open_read_write(quarantine)?;
                 match file.try_lock() {
+                    Ok(())
+                        if current_running_leases(anchor_directory, project_root, read_until)
+                            .is_none_or(|leases| {
+                                leases.iter().any(|lease_id| {
+                                    owner_lease_quarantine_names(project_root, lease_id).is_ok_and(
+                                        |names| names.iter().any(|name| quarantine.ends_with(name)),
+                                    )
+                                })
+                            }) => {}
                     Ok(()) => directory.remove_visible_file_if_matches_direct_with_guard(
                         quarantine,
                         &file,
@@ -334,7 +447,7 @@ pub(crate) fn sweep_owner_lease_artifacts_with_timeout_and_guard(
                 }
             }
             ensure_subagent_reconciliation_deadline(Some(deadline))?;
-            Ok(())
+            Ok(unowned)
         },
     )
 }
@@ -356,7 +469,23 @@ pub(crate) fn get_subagent_record_internal(
     Ok(record)
 }
 
+/// Explains a subagent that nib cannot recover by itself. Shown, never saved.
+pub(crate) fn recovery_message(record: &SubagentRecord) -> Option<String> {
+    let outcome = record.result.as_ref()?.get("outcome")?;
+    (record.status == "running" && outcome == "recovery_required").then(|| {
+        format!(
+            "subagent {} needs recovery: no running nib manages it, and nib cannot prove that its processes have ended. nib checks again each time the subagent is read. nib has not removed its worktree {} or its branch {}.",
+            record.id,
+            record.worktree_path.display(),
+            record.branch
+        )
+    })
+}
+
 pub(crate) fn public_subagent_record(mut record: SubagentRecord) -> SubagentRecord {
+    if record.error.is_none() {
+        record.error = recovery_message(&record);
+    }
     record.execution_generation = None;
     record.owner_lease = None;
     record.result = record

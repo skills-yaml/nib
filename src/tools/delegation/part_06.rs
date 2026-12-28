@@ -202,6 +202,7 @@ pub(crate) fn resolve_subagent_cancellation_until(
     };
     let mut reconciliation_errors = Vec::new();
     let mut observed_status = None;
+    let mut recovery = None;
     let mut manager_status = crate::daemons::task::TASK_MANAGER.get_status(id);
     for attempt in 0..SUBAGENT_CANCELLATION_RECONCILIATION_ATTEMPTS {
         if Instant::now() >= deadline {
@@ -234,7 +235,10 @@ pub(crate) fn resolve_subagent_cancellation_until(
                 ));
                 observed_status = Some(record.status);
             }
-            Ok(record) => observed_status = Some(record.status),
+            Ok(record) => {
+                recovery = recovery_message(&record);
+                observed_status = Some(record.status);
+            }
             Err(error) => reconciliation_errors.push(format!(
                 "authoritative record reconciliation failed: {error}"
             )),
@@ -255,6 +259,7 @@ pub(crate) fn resolve_subagent_cancellation_until(
             .is_some_and(is_stopped_task_status),
         observed_status,
         error: [
+            recovery,
             manager_error,
             (!reconciliation_errors.is_empty()).then(|| reconciliation_errors.join("; ")),
             Some(format!(

@@ -1133,54 +1133,30 @@ fn terminal_scope_retirement_retries_after_merge_status_advances() {
 /// ended, so nib reports that and keeps the scope.
 #[test]
 fn an_unfinished_subagent_without_its_cleanup_lease_needs_recovery() {
-    use crate::sandbox::process::{
-        ProcessIdentity, ProcessScopeBackend, ProcessScopeStatus, ProcessScopeStore,
-    };
-    for cleanup_began in [false, true] {
-        let case = format!("cleanup began: {cleanup_began}");
+    use crate::sandbox::process::ProcessScopeStatus;
+    for (cleanup_began, listed_first) in
+        [(false, false), (false, true), (true, false), (true, true)]
+    {
+        let case = format!("cleanup began: {cleanup_began}, listed first: {listed_first}");
         let root = tempfile::tempdir().expect("root");
         let id = "sub-missing-lease";
-        let owner_lease = SubagentOwnerLease::create(root.path()).expect("owner lease");
-        let generation = owner_lease.execution_generation;
-        let mut record = record_fixture(root.path(), id, "running");
-        attach_execution_ownership(&mut record, &owner_lease);
-        write_subagent_record(root.path(), &record).expect("running record");
-        // The owner and the supervisor have ended.
-        drop(owner_lease);
-        let mut ended = ProcessIdentity::current().expect("identity");
-        ended.start_marker.push('0');
-        let store = ProcessScopeStore::open(root.path()).expect("scope store");
-        let mut scope = store
-            .prepare(
-                id,
-                "subagent",
-                generation,
-                ended.clone(),
-                ProcessScopeBackend::LinuxPidNamespace,
-            )
-            .expect("prepared scope");
-        let lease_id = scope.cleanup_lease_id.clone();
-        scope = store
-            .mark_running(id, generation, &lease_id, ended.clone(), ended)
-            .expect("running scope");
-        if cleanup_began {
-            scope = store
-                .begin_cleanup(id, generation, &lease_id, "fixture")
-                .expect("cleanup begins");
-        }
-        let found = format!("status {:?}, and lease state Missing", scope.status);
+        let lost = unowned_subagent_fixture(root.path(), id, cleanup_began, false);
+        let found = format!("status {:?}, and lease state Missing", lost.scope.status);
 
-        // The second read starts from the state that the first one saved.
-        for round in 0..2 {
-            let shown = json!(get_subagent_record(root.path(), id).expect("get"));
-            assert_eq!(shown["status"], "running", "{case}: {shown}");
-            assert_eq!(
-                shown["result"]["outcome"], "recovery_required",
-                "{case}: {shown}"
-            );
+        // The second round starts from the state that the first one saved.
+        for (round, list) in [listed_first, !listed_first].into_iter().enumerate() {
+            let shown = if list {
+                let listed = list_subagents(root.path()).expect("list");
+                assert_eq!(listed.len(), 1, "{case}");
+                listed[0].clone()
+            } else {
+                json!(get_subagent_record(root.path(), id).expect("get"))
+            };
+            assert_needs_recovery(root.path(), id, &shown);
 
             let saved = get_subagent_record_unreconciled(root.path(), id).expect("saved record");
             assert_eq!(saved.status, "running", "{case}");
+            assert_eq!(saved.error, None, "{case}: the explanation is not saved");
             let result = saved.result.expect("recovery evidence");
             assert_eq!(result["cleanup_verified"], false, "{case}: {result}");
             // The first read changes the scope's status, so the second one
@@ -1189,11 +1165,192 @@ fn an_unfinished_subagent_without_its_cleanup_lease_needs_recovery() {
                 let error = result["error"].as_str().expect("reason");
                 assert!(error.contains(&found), "{case}: {error}");
             }
-            let kept = store.load(id).expect("the scope is kept");
+            let kept = lost.store.load(id).expect("the scope is kept");
             assert_eq!(kept.status, ProcessScopeStatus::RecoveryRequired, "{case}");
             assert!(kept.cleanup_proof.is_none() && kept.launch_abort_proof.is_none());
+            assert!(lost.owner_files.iter().all(|path| path.exists()), "{case}");
         }
     }
+}
+
+#[test]
+fn a_subagent_that_needs_recovery_does_not_hide_the_others() {
+    let root = tempfile::tempdir().expect("root");
+    let lost = unowned_subagent_fixture(root.path(), "sub-lost", false, false);
+    let live_lease = SubagentOwnerLease::create(root.path()).expect("live owner lease");
+    let mut live = record_fixture(root.path(), "sub-live", "running");
+    attach_execution_ownership(&mut live, &live_lease);
+    write_subagent_record(root.path(), &live).expect("live record");
+    let (proof, cleanup_lease) =
+        install_completed_process_scope_with_live_lease(root.path(), "sub-done", 7007);
+    drop(cleanup_lease);
+    let done_lease = uuid::Uuid::new_v4().to_string();
+    let done = terminal_record_fixture(root.path(), "sub-done", 7007, &done_lease, &proof);
+    write_subagent_record(root.path(), &done).expect("completed record");
+    // A lease that no running record needs is still removed.
+    let unused = SubagentOwnerLease::create(root.path()).expect("unused owner lease");
+    let unused_files = [unused.visible_path.clone(), unused.anchor_path.clone()];
+    drop(unused);
+
+    for round in 0..3 {
+        let listed = list_subagents(root.path()).expect("list");
+        let entry = |id: &str| {
+            listed
+                .iter()
+                .find(|shown| shown["id"] == id)
+                .unwrap_or_else(|| panic!("round {round}: {id} is missing: {listed:?}"))
+        };
+        assert_eq!(listed.len(), 3, "{listed:?}");
+        assert_needs_recovery(root.path(), "sub-lost", entry("sub-lost"));
+        assert_eq!(entry("sub-live")["status"], "running");
+        assert!(entry("sub-live")["error"].is_null(), "{listed:?}");
+        assert_eq!(entry("sub-done")["status"], "completed");
+        assert!(entry("sub-done")["error"].is_null(), "{listed:?}");
+        assert!(lost.owner_files.iter().all(|path| path.exists()));
+        assert!(unused_files.iter().all(|path| !path.exists()));
+    }
+}
+
+/// An interrupted deletion had already renamed the visible lease.
+#[test]
+fn listing_keeps_every_lease_file_of_a_subagent_that_needs_recovery() {
+    let root = tempfile::tempdir().expect("root");
+    let lost = unowned_subagent_fixture(root.path(), "sub-lost-renamed", false, false);
+    let [visible, anchor] = &lost.owner_files;
+    let renamed = rename_visible_owner_lease(visible);
+    for _ in 0..2 {
+        let listed = list_subagents(root.path()).expect("list");
+        assert_needs_recovery(root.path(), "sub-lost-renamed", &listed[0]);
+        assert!(anchor.exists() && renamed.exists(), "a lease file is gone");
+    }
+}
+
+/// Another nib started a subagent after the list was read, and was killed.
+#[test]
+fn a_sweep_with_an_old_list_keeps_the_lease_of_a_new_running_subagent() {
+    let root = tempfile::tempdir().expect("root");
+    let old_list = std::collections::HashSet::new();
+    let new = unowned_subagent_fixture(root.path(), "sub-new", false, false);
+    let unused = SubagentOwnerLease::create(root.path()).expect("unused owner lease");
+    let unused_files = [unused.visible_path.clone(), unused.anchor_path.clone()];
+    drop(unused);
+
+    let unowned = sweep_owner_lease_artifacts(root.path(), &old_list).expect("sweep");
+    assert!(unowned.is_empty(), "only listed subagents are reported");
+    assert!(new.owner_files.iter().all(|path| path.exists()));
+    assert!(unused_files.iter().all(|path| !path.exists()));
+    let listed = list_subagents(root.path()).expect("list");
+    assert_needs_recovery(root.path(), "sub-new", &listed[0]);
+
+    // Also when an interrupted deletion had renamed the visible lease.
+    let renamed = rename_visible_owner_lease(&new.owner_files[0]);
+    sweep_owner_lease_artifacts(root.path(), &old_list).expect("second sweep");
+    assert!(renamed.exists() && new.owner_files[1].exists());
+    // And when only the renamed file is left.
+    std::fs::remove_file(&new.owner_files[1]).expect("remove the anchor");
+    sweep_owner_lease_artifacts(root.path(), &old_list).expect("third sweep");
+    assert!(renamed.exists());
+}
+
+/// A record that cannot be read, or that is being replaced, may need the lease.
+#[test]
+fn a_sweep_removes_no_lease_while_a_record_is_unclear() {
+    for unclear in ["sub-damaged.json", ".nib-subagent-replacement.tmp"] {
+        let root = tempfile::tempdir().expect("root");
+        let done = record_fixture(root.path(), "sub-done", "failed");
+        write_subagent_record(root.path(), &done).expect("record");
+        let lease = SubagentOwnerLease::create(root.path()).expect("owner lease");
+        let files = [lease.visible_path.clone(), lease.anchor_path.clone()];
+        drop(lease);
+        let unclear = records_dir(root.path()).join(unclear);
+        std::fs::write(&unclear, b"{").expect("unclear record");
+
+        let none = std::collections::HashSet::new();
+        sweep_owner_lease_artifacts(root.path(), &none).expect("sweep");
+        assert!(files.iter().all(|path| path.exists()), "{unclear:?}");
+
+        std::fs::remove_file(&unclear).expect("remove unclear record");
+        sweep_owner_lease_artifacts(root.path(), &none).expect("sweep");
+        assert!(files.iter().all(|path| !path.exists()), "{unclear:?}");
+    }
+}
+
+#[test]
+fn a_renamed_lease_file_of_a_live_subagent_is_kept() {
+    let root = tempfile::tempdir().expect("root");
+    let lease = SubagentOwnerLease::create(root.path()).expect("live owner lease");
+    let mut live = record_fixture(root.path(), "sub-live", "running");
+    attach_execution_ownership(&mut live, &lease);
+    write_subagent_record(root.path(), &live).expect("live record");
+    let renamed = rename_visible_owner_lease(&lease.visible_path);
+    for _ in 0..2 {
+        let listed = list_subagents(root.path()).expect("list");
+        assert_eq!(listed[0]["status"], "running");
+        assert!(listed[0]["error"].is_null(), "{listed:?}");
+        assert!(renamed.exists() && lease.anchor_path.exists());
+    }
+}
+
+/// nib has ended, but the supervisor still holds the cleanup lease.
+#[test]
+fn a_subagent_that_is_still_cleaned_up_does_not_break_the_list() {
+    for cleanup_began in [false, true] {
+        let root = tempfile::tempdir().expect("root");
+        let id = "sub-cleaning-up";
+        crate::session::SessionStore::for_project(root.path())
+            .expect("session store")
+            .create_session_with_id("parent");
+        let mut unowned = unowned_subagent_fixture(root.path(), id, cleanup_began, true);
+        for _ in 0..2 {
+            let listed = list_subagents(root.path()).expect("list during cleanup");
+            assert_eq!(listed.len(), 1);
+            assert_eq!(listed[0]["status"], "running", "{listed:?}");
+            assert!(listed[0]["result"].is_null(), "{listed:?}");
+            let error = listed[0]["error"].as_str().unwrap_or_default();
+            assert!(
+                error.contains(id) && error.contains("not managed by a running nib"),
+                "{listed:?}"
+            );
+            assert!(unowned.owner_files.iter().all(|path| path.exists()));
+            let saved = get_subagent_record_unreconciled(root.path(), id).expect("saved record");
+            assert_eq!(saved.error, None, "the note is not saved");
+        }
+
+        drop(unowned.cleanup_lease.take());
+        let listed = list_subagents(root.path()).expect("list after cleanup");
+        if cfg!(target_os = "linux") {
+            assert_eq!(listed[0]["status"], "failed", "{listed:?}");
+        } else {
+            assert_needs_recovery(root.path(), id, &listed[0]);
+        }
+    }
+}
+
+#[test]
+fn cancelling_a_subagent_that_needs_recovery_fails_and_names_it() {
+    let _timeout = SubagentCancellationTimeoutGuard::set(Duration::from_secs(2));
+    let root = tempfile::tempdir().expect("root");
+    let id = "sub-cancel-lost";
+    let lost = unowned_subagent_fixture(root.path(), id, false, false);
+    let error = cancel_subagent(root.path(), id).expect_err("no cleanup proof");
+    for part in [
+        "observed_status: running",
+        "untracked",
+        "subagent sub-cancel-lost needs recovery",
+        "cannot prove that its processes have ended",
+    ] {
+        assert!(error.contains(part), "{part}: {error}");
+    }
+    let saved = get_subagent_record_unreconciled(root.path(), id).expect("saved record");
+    assert_eq!(saved.status, "running");
+    assert_eq!(saved.error, None);
+    assert_eq!(
+        saved.result.expect("recovery evidence")["cleanup_verified"],
+        false
+    );
+    assert!(lost.owner_files.iter().all(|path| path.exists()));
+    let kept = lost.store.load(id).expect("the scope is kept");
+    assert!(kept.cleanup_proof.is_none() && kept.launch_abort_proof.is_none());
 }
 
 /// The supervisor saved the result but could not remove its cleanup lease.

@@ -1137,3 +1137,22 @@ A path that only looks like a secret may be saved there and as the project root 
 instructions are saved and shown only as `InstructionContextError`, which redacts them when
 it is created. Limits: nib's own state files contain the folder name, because nib finds the
 project by it, and errors of timers are not redacted yet (T108).
+
+## 2026-12-28 - T106: one subagent never fails the whole list
+
+- Type: decision
+- Source: T106
+- Confidence: high
+- Review: independent review of the lease check before delivery
+- Supersedes: none
+
+Content:
+
+A running subagent whose owner lease nobody holds is a valid state: nib was killed, and
+cleanup is still running or cannot be proved. Listing explains it in that subagent's entry
+and never fails because of it. The explanation is shown, not saved. The lease check deletes
+a lease only while it holds that lease's lock and after it has read the records again: a
+running record keeps its lease files, also one that an interrupted deletion has renamed, and
+so does any record that cannot be read. The order matters, because the nib that creates a
+lease holds its lock until the record is saved. A rare gap remains: a record that is replaced
+while the folder is read can be missed, and its lease files can then be deleted (T109).
