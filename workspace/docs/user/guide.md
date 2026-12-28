@@ -66,6 +66,65 @@ binary's embedded commit against the checkout HEAD, and records the executable S
 under `target/release-qualification/`. A dirty-worktree run is useful harness evidence
 but is explicitly ineligible as proof of a published exact-revision artifact.
 
+### Upgrading from 0.3.x
+
+Versions from 0.6.0 on move a project's configuration and state when they first open it. A
+test on Linux with the published 0.3.1 and 0.8.3 found no lost data, but a few things
+stop working or change. macOS and Windows were not tested.
+
+Before the upgrade, in each project:
+
+1. Run `nib task list` with the old version. Let running background commands and timers
+   finish, or stop them with `nib task cancel <id>`. **They do not survive the upgrade:**
+   once no old session is running, any command of the new version that opens the project,
+   even `nib doctor`, ends them without a message.
+2. Close every nib session of the project. An old session that stays open fails at its next
+   message.
+3. Run `git ls-files .nib/config.toml`. If it prints the file, Git tracks it, and the new
+   version refuses it when it holds an API key, an endpoint, an API mode or approvals. Run
+   `git rm --cached .nib/config.toml` and commit; nib then migrates the file. A key that was
+   committed is still in the Git history, so replace it.
+
+Then install the new version, run `nib doctor` once in each project, and let it finish.
+
+What changes:
+
+- **Edits happen in your project folder.** 0.3.x worked in a separate Git worktree. To keep
+  that, set `execution.workspace = "worktree"` or start nib with `--worktree`; see
+  [Where nib works](#where-nib-works). Old worktrees stay where they are.
+- **Permission modes have new names.** `manual` and `smart` now mean `ask`, and `off` means
+  `auto`. `manual` was the default, so the migration leaves it out of the project's settings:
+  if you set `mode = "auto"` in `~/.nib/config.toml`, it applies to that project too.
+  `nib doctor` shows the mode in effect.
+- **Remembered commands ask again** until you run `/permissions trust` in the project. This
+  also accepts the allow lines in its `AGENTS.md` and `CLAUDE.md`.
+- **Jobs that were still running** stay listed as `running`, and `nib doctor` does not report
+  them. `nib task reconcile` marks them as `failed` once their worker has been gone for about
+  half a minute. nib does not run them again.
+
+#### If nib stops with "atomic state target"
+
+If nib is killed while it replaces `.nib/config.toml`, neither version starts, and the
+message names that file. Nothing is lost: the old file is still there under a longer name.
+Close nib in the project, then look for it:
+
+```bash
+ls -A .nib | grep 'previous-config.toml'
+```
+
+It is called `.config.toml.tmp-<characters>.previous-config.toml`.
+
+- **"target is missing while an unproven prior artifact exists":** rename that file to
+  `.nib/config.toml`. nib migrates it at the next start.
+- **"target and an ambiguous prior artifact both exist":** `.nib/config.toml` is already the
+  new file. Move the old one out of `.nib`.
+
+Run `nib doctor` to check. The old file can contain API keys: keep it private, and delete it
+when you no longer need it.
+
+To return to 0.3.x, follow the steps for going back under
+[Runtime state from older versions](#runtime-state-from-older-versions).
+
 ## Project Setup
 
 Run `nib` from the configured profile root, normally the Git top-level directory.
@@ -142,7 +201,8 @@ When this version loads a project that still has them, nib moves the state to
   the old files open;
 - before you upgrade from an older version, let its background tasks and timers finish.
   nib cannot detect a background worker or waiting timer that keeps running after its
-  session has ended;
+  session has ended, and the move ends it without a message; see
+  [Upgrading from 0.3.x](#upgrading-from-03x);
 - do not run nib in the same project from several containers, or from a container and
   the host, during the upgrade: they may not see each other's processes;
 - project memory from before profiles is copied into the default profile the first time
@@ -199,6 +259,10 @@ To go back to an older nib, stop every nib process of the project, then:
    `.nib/profiles/<id>/sessions/`, the `.nib-lock-*.anchor` files next to it back to
    `.nib/profiles/<id>/`, and `legacy-<time>/sessions/sessions/` (if present) back
    to `.nib/sessions/`.
+4. Copy the original configuration, `<project>/.nib/legacy-<time>/config.toml`, back to
+   `<project>/.nib/config.toml`. There can be several `legacy-<time>` folders; use the one
+   that holds this file. Without it, the older nib finds no credentials and no custom
+   endpoint, because the migrated file does not contain them.
 
 Sessions created or changed after the migration exist only in `~/.nib/nib.db`,
 which is kept; an older nib does not see them.
@@ -274,8 +338,10 @@ time this version loads such a file, and Git does not track it, nib migrates it:
 - the project file is rewritten as preferences only, without values that equal the
   defaults.
 
-The migration is idempotent and safe to interrupt: the next load reuses the kept
-original and finishes. A file that the repository ships (tracked by Git) is never
+An interrupted migration loses nothing, and the next load usually reuses the kept original
+and finishes. If nib is killed at the moment it replaces `.nib/config.toml`, it stops at the
+next start until you put one file in its place; see
+[If nib stops with "atomic state target"](#if-nib-stops-with-atomic-state-target). A file that the repository ships (tracked by Git) is never
 migrated: user-only values in it are refused, and default-valued ones are ignored.
 After the migration, user-only values added to the project file again are refused.
 
