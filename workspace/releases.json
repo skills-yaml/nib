@@ -320,14 +320,14 @@
       "target": "0.8.3",
       "impact": "patch",
       "timing": "development-start",
-      "status": "applied",
+      "status": "released",
       "owner": "t103-author",
       "version_source": "Cargo.toml",
       "specs": [
-        "workspace/specs/development/tools-sandbox/T103_reliable_subagent_cleanup_lease_removal.md",
-        "workspace/specs/development/tools-sandbox/T104_subagent_merge_with_redacted_paths.md"
+        "workspace/specs/test/tools-sandbox/T103_reliable_subagent_cleanup_lease_removal.md",
+        "workspace/specs/test/tools-sandbox/T104_subagent_merge_with_redacted_paths.md"
       ],
-      "evidence": "CI run 52208986079 on 2026-12-28 failed on Linux because a finished subagent's cleanup lease disappeared while it was read. Published 0.8.2 is bound to 035377b6e99fddace235f33c3a7772ba23ff039a and closed to new implementation members, so fresh patch 0.8.3 is reserved here and applied once to Cargo.toml, Cargo.lock and skills.yaml at development start. T104 joins on 2026-12-28, before 0.8.3 is integrated or published, without another bump. Application is not integration, main delivery or publication."
+      "evidence": "CI run 52208986079 on 2026-12-28 failed on Linux because a finished subagent's cleanup lease disappeared while it was read. Published 0.8.2 is bound to 035377b6e99fddace235f33c3a7772ba23ff039a and closed to new implementation members, so fresh patch 0.8.3 is reserved here and applied once to Cargo.toml, Cargo.lock and skills.yaml at development start. T104 joins on 2026-12-28, before 0.8.3 is integrated or published, without another bump. Confirmed shared development merge e12c14ad7220f138d8a3ababd7ce7a80a198acf9 via PR #96 on 2026-12-28, pinned to head 6ee56c6d95b5209122b04b0f2bad40542bf0eb77 with identical trees, after independent reviews of the code, hosted Linux/macOS CI and a full Linux/macOS/Windows run (52230970954) of the same commit. T103 and T104 move to test without a second bump. Publication observed 2026-12-28: public development-latest/nib-release.json binds 0.8.3 to e12c14ad7220f138d8a3ababd7ce7a80a198acf9 with all four native archives (Release Artifacts run 52246561205, attempt 2). macOS Tests have not run at that commit, because GitHub had no free machine; the identical tree passed them in run 52230970954. Close 0.8.3 to new implementation members. Main delivery and production publication remain separate."
     }
   ]
 }

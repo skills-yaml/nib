@@ -2,7 +2,7 @@
 
 State: test
 Primary Feature: architecture
-Status Rationale: Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to head 1025011 with an identical tree, whose code was independently reviewed at 3cf6037; hosted Linux/macOS CI passed on that head, and CI run 52196160798 passed on Linux, macOS and Windows for the same code; patch 0.8.2 (nib-reliability-fixes) applied once; development publication of 0.8.2 verified at 035377b; main delivery remains pending and is blocked by one Linux test that failed in CI run 52208986079 at 035377b; T103 fixes its cause, which T099 did not introduce.
+Status Rationale: Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to head 1025011 with an identical tree, whose code was independently reviewed at 3cf6037; hosted Linux/macOS CI passed on that head, and CI run 52196160798 passed on Linux, macOS and Windows for the same code; patch 0.8.2 (nib-reliability-fixes) applied once; development publication of 0.8.2 verified at 035377b; main delivery remains pending; T103, which fixes the cause of the Linux test failure of CI run 52208986079 at 035377b, is integrated at e12c14a, and the revision delivered to main needs its own passing run.
 
 ## Problem and Outcome
 
@@ -194,10 +194,11 @@ Rationale: The resume order and the rules for which copy gives way are recorded 
   failed, because a process cleanup lease file no longer existed when it was re-opened. The
   same test passed in the other runs of this code. A test that fixes the order of events
   reproduces the error: nib removes the lease without the lock its readers hold.
-  [T103](../../development/tools-sandbox/T103_reliable_subagent_cleanup_lease_removal.md)
-  fixes this. T099 did not introduce it: nothing in `src/sandbox/process` or
-  `src/daemons/state` changed between `7d946c7` and `035377b`. It blocks the same delivery of
-  T094, T098, T100 and T101.
+  [T103](../tools-sandbox/T103_reliable_subagent_cleanup_lease_removal.md)
+  fixes this and is integrated into `development` at `e12c14a`. T099 did not introduce it:
+  nothing in `src/sandbox/process` or `src/daemons/state` changed between `7d946c7` and
+  `035377b`. The delivery, also of T094, T098, T100 and T101, still needs a passing run of
+  the revision that goes to `main`.
 - Known follow-ups from the review, not fixed: the message for a full disk does not name a
   step; the reason why a "state moved" marker could not be written is not shown to the
   user; `nib doctor` prints paths that start with `\\?\` on Windows.
