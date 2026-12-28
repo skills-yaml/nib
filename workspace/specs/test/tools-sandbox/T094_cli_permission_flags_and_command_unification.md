@@ -2,7 +2,7 @@
 
 State: test
 Primary Feature: tools-sandbox
-Status Rationale: Confirmed shared development merge 6ecc8bb459d6f1cc0997a82a9b2f178b790a24c6 via PR #83 on 2026-12-17 after independent Claude Opus reviews, full host task verify and task smoke:interactive, and hosted Linux/macOS CI; applied minor 0.8.0 (nib-cli-permissions); development publication of 0.8.0 verified at a7157c7; acceptance evidence recorded 2026-12-27; AC-2 and AC-5 completed by T098, integrated at 5b363af; Windows evidence recorded 2026-12-28 from CI run 52196160798 of 3cf6037, which contains this change; main delivery remains pending and is blocked by the Linux test failure that T103 fixes.
+Status Rationale: Confirmed shared development merge 6ecc8bb459d6f1cc0997a82a9b2f178b790a24c6 via PR #83 on 2026-12-17 after independent Claude Opus reviews, full host task verify and task smoke:interactive, and hosted Linux/macOS CI; applied minor 0.8.0 (nib-cli-permissions); development publication of 0.8.0 verified at a7157c7; acceptance evidence recorded 2026-12-27; AC-2 and AC-5 completed by T098, integrated at 5b363af; Windows evidence recorded 2026-12-28 from CI run 52196160798 of 3cf6037, which contains this change; main delivery remains pending; T103, which fixes the Linux test failure of CI run 52208986079, is integrated at e12c14a, and the revision delivered to main needs its own passing run.
 
 ## Problem and Outcome
 

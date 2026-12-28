@@ -2,7 +2,7 @@
 
 State: test
 Primary Feature: build-quality
-Status Rationale: Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to independently reviewed head 1025011 with an identical tree; hosted Linux/macOS CI passed on that head, and CI run 52196160798 passed on Linux, macOS and Windows for the same code; test-only change without a version impact; main delivery remains pending and is blocked by the Linux test failure that T103 fixes.
+Status Rationale: Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to independently reviewed head 1025011 with an identical tree; hosted Linux/macOS CI passed on that head, and CI run 52196160798 passed on Linux, macOS and Windows for the same code; test-only change without a version impact; main delivery remains pending; T103, which fixes the Linux test failure of CI run 52208986079, is integrated at e12c14a, and the revision delivered to main needs its own passing run.
 
 ## Problem and Outcome
 

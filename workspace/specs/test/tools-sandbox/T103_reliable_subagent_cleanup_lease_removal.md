@@ -1,8 +1,8 @@
 # T103: Reliable Subagent Cleanup Lease Removal
 
-State: development
+State: test
 Primary Feature: tools-sandbox
-Status Rationale: Active implementation on 2026-12-28 after a failed Linux test in CI run 52208986079; patch 0.8.3 (nib-subagent-cleanup-lease) applied once; independent review and integration remain pending.
+Status Rationale: Confirmed shared development merge e12c14ad7220f138d8a3ababd7ce7a80a198acf9 via PR #96 on 2026-12-28, pinned to head 6ee56c6 with an identical tree; independently reviewed at ebcd7f6 for locking and data integrity; hosted Linux/macOS CI passed on that head, and CI run 52230970954 passed on Linux, macOS and Windows for the same commit; patch 0.8.3 (nib-subagent-cleanup-lease) applied once; test evidence for AC-3 is incomplete; main delivery remains pending.
 
 ## Problem and Outcome
 
@@ -55,6 +55,35 @@ finished subagent keeps its result when its lease cannot be removed in time.
 | AC-7 | The check before an unfinished state move does not ask the user to move a file that no longer exists, and does not count a file that disappeared as an ended process. | Tests with one disappearing file and with one in each check. |
 | AC-8 | The full gates pass, including Windows before main delivery. | `task verify` and hosted CI. |
 
+## Acceptance Evidence
+
+Recorded 2026-12-28 against `6ee56c6d95b5209122b04b0f2bad40542bf0eb77`. Unless an entry says otherwise, its
+tests passed on Linux, macOS and Windows in hosted CI run
+[52230970954](https://github.com/skills-yaml/nib/actions/runs/52230970954).
+
+- **AC-1: met.** `a_cleanup_lease_cannot_disappear_while_the_store_lock_is_held` and
+  `an_aborted_launch_lease_cannot_disappear_while_the_store_lock_is_held`.
+- **AC-2: met.** The AC-1 tests show that no reader that holds the lock sees a lease
+  disappear. `another_subagent_keeps_its_result_while_a_lease_is_removed`,
+  `a_busy_store_lock_does_not_lose_a_finished_result` and
+  `subagents_that_finish_together_keep_their_results` use real supervised processes and
+  run on Linux only.
+- **AC-3: open.** Tests show that a missing lease is reported as missing, and that a
+  running subagent without a scope record needs recovery. No test covers a subagent whose
+  scope record is unfinished and whose lease is missing. This task did not change that
+  code.
+- **AC-4: met.** `cleanup_lease_final_delete_preserves_quarantine_after_deadline_expiry` and
+  `launch_abort_lease_delete_preserves_quarantine_and_retries_with_fresh_deadline`, with
+  every assertion kept.
+- **AC-5: met.** `retiring_removes_a_lease_its_supervisor_left`,
+  `retiring_keeps_a_lease_that_is_held_or_foreign` and
+  `a_finished_subagent_with_a_leftover_lease_can_be_read_and_listed`.
+- **AC-6: met.** `a_completion_saved_before_its_limit_is_used`.
+- **AC-7: met.** `a_file_that_disappears_during_the_check_is_not_named_as_a_file_to_move`.
+  For Windows, see the known limits.
+- **AC-8: met for this revision.** `task verify` on Linux and the hosted run passed,
+  including Windows. The revision delivered to `main` needs its own passing run.
+
 ## Test Evidence
 
 Recorded 2026-12-28 on Linux, before review:
@@ -106,6 +135,9 @@ Recorded 2026-12-28 on Linux, before review:
   - An older nib that reads the same project cannot read a finished subagent whose lease
     was left behind until this version has removed the lease.
   - A supervisor of an older nib that is still running removes its lease without the lock.
+  - On Windows, a file that is being deleted may report "access denied" instead of "not
+    found". The check before an unfinished state move can then still show the older text
+    that asks the user to move that file.
 - Rollback: revert the change; no saved data format changes.
 
 ## Version Impact
@@ -120,3 +152,25 @@ Status: updated
 Rationale: The rules for removing a cleanup lease and for keeping a finished output are
 recorded in [workspace/agents/memory/decisions.md](../../../agents/memory/decisions.md) and
 [workspace/agents/memory/changelog.md](../../../agents/memory/changelog.md).
+
+## Evidence and Lifecycle Events
+
+- **2026-12-28:** Created in development after CI run 52208986079 failed on Linux.
+- **2026-12-28:** An independent review of locking and data integrity approved `ebcd7f6` without blocking
+  findings.
+- **2026-12-28:** Full CI run [52230970954](https://github.com/skills-yaml/nib/actions/runs/52230970954) (unmodified workflow) passed for `6ee56c6` on Linux,
+  macOS and Windows with no failed test: 4,841 test results on Linux, where the suite runs
+  more than once, 2,190 on macOS and 2,034 on Windows. `task verify` on `6ee56c6` passed on
+  Linux: 2,240 tests, no failures.
+- **2026-12-28:** PR [#96](https://github.com/skills-yaml/nib/pull/96) merged this task into `development` as
+  `e12c14ad7220f138d8a3ababd7ce7a80a198acf9`. Moved to `test`.
+
+## Integration Evidence
+
+Revision: e12c14ad7220f138d8a3ababd7ce7a80a198acf9
+Outcome: passed
+
+PR [#96](https://github.com/skills-yaml/nib/pull/96) merged into shared `development` on 2026-12-28T07:17:45Z, pinned to
+head `6ee56c6d95b5209122b04b0f2bad40542bf0eb77`. The merged tree is identical to that head. Pull request run [52239752152](https://github.com/skills-yaml/nib/actions/runs/52239752152) passed on
+Linux and macOS; `Windows Tests` does not run for pull requests into `development`. It
+passed in run [52230970954](https://github.com/skills-yaml/nib/actions/runs/52230970954) of the same commit. No second version bump was applied. Main delivery and publication are separate.
