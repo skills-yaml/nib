@@ -2,7 +2,7 @@
 
 State: test
 Primary Feature: architecture
-Status Rationale: Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to head 1025011 with an identical tree, whose code was independently reviewed at 3cf6037; hosted Linux/macOS CI passed on that head, and CI run 52196160798 passed on Linux, macOS and Windows for the same code; patch 0.8.2 (nib-reliability-fixes) applied once; main delivery remains pending.
+Status Rationale: Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to head 1025011 with an identical tree, whose code was independently reviewed at 3cf6037; hosted Linux/macOS CI passed on that head, and CI run 52196160798 passed on Linux, macOS and Windows for the same code; patch 0.8.2 (nib-reliability-fixes) applied once; development publication of 0.8.2 verified at 035377b; one failed Linux test in CI run 52208986079 at 035377b is open for the delivery to main; main delivery remains pending.
 
 ## Problem and Outcome
 
@@ -178,6 +178,16 @@ Rationale: The resume order and the rules for which copy gives way are recorded 
   all pass there. `task verify` on 3cf6037 passed on Linux: 2,226 tests, no failures.
 - **2026-12-28:** PR [#92](https://github.com/skills-yaml/nib/pull/92) merged this task into `development` as
   `035377b6e99fddace235f33c3a7772ba23ff039a`. Moved to `test`.
+- **2026-12-28:** Verified that public `development-latest/nib-release.json` binds `0.8.2` to
+  `035377b6e99fddace235f33c3a7772ba23ff039a` with all four native archives (Release Artifacts run
+  [52208980495](https://github.com/skills-yaml/nib/actions/runs/52208980495)). Marked `nib-reliability-fixes` `released`.
+- **2026-12-28:** CI at `035377b` after the merge: push run [52208980518](https://github.com/skills-yaml/nib/actions/runs/52208980518)
+  passed on Linux and macOS, with Windows skipped. Run [52208986079](https://github.com/skills-yaml/nib/actions/runs/52208986079) for pull
+  request [#85](https://github.com/skills-yaml/nib/pull/85) into `main` passed on Windows and macOS and failed on Linux.
+- **Open for the delivery to `main`:** in run 52208986079 the Linux test
+  `dropping_the_runtime_cannot_leave_a_spawned_record_running` (`tests/delegation.rs:388`)
+  failed, because a process cleanup lease file no longer existed when it was re-opened. The
+  same test passed in the other runs of this code. The cause is under investigation.
 - Known follow-ups from the review, not fixed: the message for a full disk does not name a
   step; the reason why a "state moved" marker could not be written is not shown to the
   user; `nib doctor` prints paths that start with `\\?\` on Windows.

@@ -2,7 +2,7 @@
 
 State: test
 Primary Feature: interactive
-Status Rationale: Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to independently reviewed head 1025011 with an identical tree; hosted Linux/macOS CI passed on that head, and CI run 52196160798 passed on Linux, macOS and Windows for the same code; member of patch 0.8.2 (nib-reliability-fixes), applied once; main delivery remains pending.
+Status Rationale: Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to independently reviewed head 1025011 with an identical tree; hosted Linux/macOS CI passed on that head, and CI run 52196160798 passed on Linux, macOS and Windows for the same code; member of patch 0.8.2 (nib-reliability-fixes), applied once; development publication of 0.8.2 verified at 035377b; main delivery remains pending.
 
 ## Problem and Outcome
 
@@ -113,6 +113,9 @@ Rationale: The shared home lookup rule is recorded in
   on Linux, macOS and Windows, and `task verify` passed on Linux with 2,226 tests.
 - **2026-12-28:** PR [#92](https://github.com/skills-yaml/nib/pull/92) merged this task into `development` as
   `035377b6e99fddace235f33c3a7772ba23ff039a`. Moved to `test`. An independent review approved the later follow-up at `1025011`.
+- **2026-12-28:** Verified that public `development-latest/nib-release.json` binds `0.8.2` to
+  `035377b6e99fddace235f33c3a7772ba23ff039a` with all four native archives (Release Artifacts run
+  [52208980495](https://github.com/skills-yaml/nib/actions/runs/52208980495)). Marked `nib-reliability-fixes` `released`.
 
 ## Integration Evidence
 

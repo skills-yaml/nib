@@ -304,14 +304,14 @@
       "target": "0.8.2",
       "impact": "patch",
       "timing": "development-start",
-      "status": "applied",
+      "status": "released",
       "owner": "t099-author",
       "version_source": "Cargo.toml",
       "specs": [
         "workspace/specs/test/architecture/T099_reliable_state_migration_resume.md",
         "workspace/specs/test/interactive/T100_windows_home_folder_and_external_editor.md"
       ],
-      "evidence": "User authorized these fixes on 2026-12-27. Read on 2026-12-27, public development-latest/nib-release.json binds published 0.8.1 to 55fe2bb805173fa948e660b2fcf7e830671c073c. It was first published at 5b363afc93c8e7b297e72775a8d2640960ec9e20 and republished without a version change after a records-only merge (PR #89), so 0.8.1 is closed. Fresh patch 0.8.2 is reserved here and applied once to Cargo.toml, Cargo.lock and skills.yaml at development start. Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to head 1025011f7792e761edc3a9781247b6ebbc9497af with identical trees, after independent reviews of the code, hosted Linux/macOS CI and a full Linux/macOS/Windows run (52196160798) of the same code. T099 and T100 move to test without a second bump. This merge record does not confirm publication, which is recorded separately once observed. Compatible fixes may join only while 0.8.2 is unreleased, without another bump. Main delivery and production publication remain separate."
+      "evidence": "User authorized these fixes on 2026-12-27. Read on 2026-12-27, public development-latest/nib-release.json binds published 0.8.1 to 55fe2bb805173fa948e660b2fcf7e830671c073c. It was first published at 5b363afc93c8e7b297e72775a8d2640960ec9e20 and republished without a version change after a records-only merge (PR #89), so 0.8.1 is closed. Fresh patch 0.8.2 is reserved here and applied once to Cargo.toml, Cargo.lock and skills.yaml at development start. Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to head 1025011f7792e761edc3a9781247b6ebbc9497af with identical trees, after independent reviews of the code, hosted Linux/macOS CI and a full Linux/macOS/Windows run (52196160798) of the same code. T099 and T100 move to test without a second bump. Publication observed 2026-12-28: public development-latest/nib-release.json binds 0.8.2 to 035377b6e99fddace235f33c3a7772ba23ff039a with all four native archives (Release Artifacts run 52208980495). Close 0.8.2 to new implementation members. Main delivery and production publication remain separate."
     }
   ]
 }
