@@ -26,8 +26,8 @@ the same with and without T124. Both triggers were later reproduced with the pub
   starts. The window for a pause is longer and ends within about 230 ms after the process scope file
   appears.
 - **The limit of 5 seconds applies in normal use.** From reading, every stall of several seconds there
-  can lead to the same block, for example a suspended laptop or a slow disk. nib does not have to be
-  paused on purpose. A CI run of T124 probably had such a stall: two tests of interrupted starts ran
+  can lead to the same block, for example a very slow disk or an overloaded computer. nib does not have
+  to be paused on purpose. A CI run of T124 probably had such a stall: two tests of interrupted starts ran
   out of time. That is inferred, and it did not show this block.
 - **Once also after the launch:** nib was paused later, and the subagent had already run and was
   cancelled. Its work was kept, but list and start were blocked.
@@ -136,3 +136,4 @@ Rationale: This proposal records no durable decision. Reset to pending when deve
   reservation.
 - **2026-12-28:** Both blocks and the repair were tried on Linux with the published 0.8.3, and the repair
   was added to the user guide with T122.
+- **2026-12-28:** The examples of a stall were corrected. Only a stopped nib process was tried.

@@ -174,4 +174,7 @@ Rationale: The guide holds the steps, and T113 and T116 hold the open problems. 
   interrupted starts was added after the trial for AC-10. Their review is pending.
 - **2026-12-28:** The review approved both at `e571bc3`. Two interrupted starts at once were then tried; the
   result is in the trial above, and the guide was not changed.
+- **2026-12-28:** The section about interrupted starts now names other examples of a stall: a very slow
+  disk, an overloaded computer or a stopped nib process. Only the stopped process was tried. It also says
+  that several files without an id have no tried repair yet. The review of this correction is pending.
 - **Open:** `task versions:check` refuses a development spec whose version is not reserved.

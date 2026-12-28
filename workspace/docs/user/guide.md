@@ -232,9 +232,9 @@ nothing. Do not delete nib's own files to repair this.
 #### If subagents fail after an interrupted start
 
 This can also happen without an upgrade. When nib is killed at the end of a subagent's start,
-or stands still there for more than 5 seconds, for example because the computer was suspended,
-listing and starting subagents can fail in this project from then on. These messages belong
-to it:
+or stands still there for more than 5 seconds, for example because the disk is very slow, the
+computer is overloaded or the nib process was stopped for a while, listing and starting
+subagents can fail in this project from then on. These messages belong to it:
 
 - "subagent record does not exactly match preparation intent", followed by the subagent's id
 - "terminal subagent handoff has no exact persisted process authority"
@@ -246,7 +246,8 @@ These steps were tried on Linux with 0.8.3, not on macOS or Windows.
 2. Close every nib in this project again.
 3. Open `~/.nib/projects/<project-key>/subagents/.preparations/`. It is hidden; `ls -A` shows
    it. It usually holds one file, `<id>.json`. If the message names an id, take the file with
-   that id. If it names none and there are several files, move nothing.
+   that id. If it names none and there are several files, move nothing. There is no tried
+   repair for this case yet, so do not delete any of the files either.
 4. Move this file to a place outside nib's state folder. Do not change it, and do not move it
    back.
 5. Start nib and list the subagents.
