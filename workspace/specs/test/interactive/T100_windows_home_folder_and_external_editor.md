@@ -1,7 +1,8 @@
 # T100: Windows Home Folder and External Editor
 
-State: development
+State: test
 Primary Feature: interactive
+Status Rationale: Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to independently reviewed head 1025011 with an identical tree; hosted Linux/macOS CI passed on that head, and CI run 52196160798 passed on Linux, macOS and Windows for the same code; member of patch 0.8.2 (nib-reliability-fixes), applied once; main delivery remains pending.
 
 ## Problem and Outcome
 
@@ -52,7 +53,7 @@ macOS and Windows.
 - **AC-5: met.** Confirmed by independent review.
   `private_editor_directory_failure_shows_a_bounded_reason` checks the text.
 - **AC-6: met for this revision.** The guide describes the lookup; `task docs:check`,
-  `task verify` on Linux and the hosted run passed, including Windows. The revision
+  `task verify` and `task smoke:interactive` on Linux and the hosted run passed, including Windows. The revision
   delivered to `main` needs its own passing run.
 
 ## Affected Areas
@@ -110,3 +111,16 @@ Rationale: The shared home lookup rule is recorded in
   was read in the T099 reviews and found correct.
 - **2026-12-28:** Full CI run [52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) (unmodified workflow) passed for 3cf6037
   on Linux, macOS and Windows, and `task verify` passed on Linux with 2,226 tests.
+- **2026-12-28:** PR [#92](https://github.com/skills-yaml/nib/pull/92) merged this task into `development` as
+  `035377b6e99fddace235f33c3a7772ba23ff039a`. Moved to `test`. An independent review approved the later follow-up at `1025011`.
+
+## Integration Evidence
+
+Revision: 035377b6e99fddace235f33c3a7772ba23ff039a
+Outcome: passed
+
+PR [#92](https://github.com/skills-yaml/nib/pull/92) merged into shared `development` on 2026-12-28T02:22:18Z, pinned to
+head `1025011f7792e761edc3a9781247b6ebbc9497af`. The merged tree is identical to that head. Pull request run [52203351530](https://github.com/skills-yaml/nib/actions/runs/52203351530) passed on
+Linux and macOS; `Windows Tests` does not run for pull requests into `development`. It
+passed in run [52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) of `3cf6037`, whose code and tests are identical; only spec files
+changed after it. No second version bump was applied. Main delivery and publication are separate.
