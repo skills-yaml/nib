@@ -1536,6 +1536,21 @@ impl SessionStore {
         })
     }
 
+    /// Appends the results of a run's own tool request, also when another
+    /// process saved a message after it (see [`Session::push_tool_message`]).
+    pub(crate) fn append_tool_message(
+        &self,
+        id: &str,
+        content: &str,
+        origin: MessageOrigin,
+    ) -> Result<(), SessionError> {
+        self.update_or_create_session(id, |session| {
+            validate_message_origin_role("tool", origin)?;
+            session.push_tool_message(content.to_string(), origin);
+            Ok(())
+        })
+    }
+
     pub fn record_event(
         &self,
         id: &str,

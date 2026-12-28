@@ -45,7 +45,7 @@ existing sessions work again without a change to their stored messages.
 - Changing which message orders a stored session may have.
 - Changing or removing stored messages.
 - A background result that arrives while a run is saving its own tool result; see
-  [T115](../../backlog/agent-runtime/T115_background_result_during_a_running_tool.md).
+  [T115](T115_background_result_during_a_running_tool.md).
 - The display of the boundary messages that nib already writes.
 
 ## Acceptance Criteria

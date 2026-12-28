@@ -878,23 +878,48 @@ impl Session {
         attachments: Vec<PathAttachment>,
         origin: MessageOrigin,
     ) -> usize {
-        if self
-            .messages
-            .last()
-            .is_some_and(|message| message.role == "tool")
-        {
-            self.messages.push(SessionMessage {
-                index: self.messages.len(),
-                role: "assistant".to_string(),
-                content: TURN_BOUNDARY.to_string(),
-                timestamp: Some(Utc::now()),
-                attachments: Vec::new(),
-            });
+        if self.last_role() == Some("tool") {
+            self.push_turn_boundary();
         }
+        self.push_message_with_origin("user", content, attachments, origin)
+    }
+
+    /// Adds the results of a run's own tool request and returns the index.
+    /// Another process can save a background result or a message to a subagent
+    /// after that request. The role rule does not allow `tool` after either, so
+    /// the boundary goes between them. Only a run that saves its own results may
+    /// use this; anywhere else it could hide a wrong order.
+    pub(crate) fn push_tool_message(&mut self, content: String, origin: MessageOrigin) -> usize {
+        if matches!(self.last_role(), Some("tool" | "user")) {
+            self.push_turn_boundary();
+        }
+        self.push_message_with_origin("tool", content, Vec::new(), origin)
+    }
+
+    fn last_role(&self) -> Option<&str> {
+        self.messages.last().map(|message| message.role.as_str())
+    }
+
+    fn push_turn_boundary(&mut self) {
+        self.push_message_with_origin(
+            "assistant",
+            TURN_BOUNDARY.to_string(),
+            Vec::new(),
+            MessageOrigin::Unknown,
+        );
+    }
+
+    fn push_message_with_origin(
+        &mut self,
+        role: &str,
+        content: String,
+        attachments: Vec<PathAttachment>,
+        origin: MessageOrigin,
+    ) -> usize {
         let index = self.messages.len();
         self.messages.push(SessionMessage {
             index,
-            role: "user".to_string(),
+            role: role.to_string(),
             content,
             timestamp: Some(Utc::now()),
             attachments,
@@ -929,12 +954,12 @@ impl Session {
     }
 }
 
-/// The content of the assistant message [`Session::push_user_message`] adds
-/// between a tool result and a user message.
+/// The content of the assistant message that [`Session::push_user_message`] and
+/// [`Session::push_tool_message`] add where the role rule needs one.
 const TURN_BOUNDARY: &str = r#"{"type":"turn_boundary"}"#;
 
-/// Whether nib wrote this message only to separate a tool result from the next
-/// user message.
+/// Whether nib wrote this message only to separate two messages that the role
+/// rule does not allow in a row.
 pub(crate) fn is_turn_boundary(message: &SessionMessage) -> bool {
     message.role == "assistant" && message.content == TURN_BOUNDARY
 }

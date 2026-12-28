@@ -33,6 +33,7 @@ fn deliver_background_result(
     store: &SessionStore,
     session_id: &str,
     root: &Path,
+    task: &str,
     outcome: (bool, Option<Value>, Option<&str>),
 ) -> Result<(), String> {
     let (success, result, error) = outcome;
@@ -44,7 +45,7 @@ fn deliver_background_result(
                     "arguments": {"command": "sleep 1", "background": true},
                     "result": {
                         "success": true,
-                        "output": {"task_id": "task-1", "execution_id": "execution-1"},
+                        "output": {"task_id": task, "execution_id": format!("execution-{task}")},
                     },
                 }))
                 .expect("background call record"),
@@ -58,8 +59,8 @@ fn deliver_background_result(
             session_id: session_id.to_string(),
             audit_log: DaemonAuditLog::new(root),
         },
-        "task-1",
-        "execution-1",
+        task,
+        &format!("execution-{task}"),
         success,
         result.as_ref(),
         error,
@@ -168,7 +169,8 @@ async fn a_prompt_after_a_late_background_result_runs() {
         run(root.path(), &session.id, "explore the project")
             .await
             .expect("first run");
-        deliver_background_result(&store, &session.id, root.path(), outcome).expect("late result");
+        deliver_background_result(&store, &session.id, root.path(), "task-1", outcome)
+            .expect("late result");
         let before = store.load(&session.id).expect("before").messages;
 
         let (url, requests) = scripted_form_server(vec![
@@ -486,4 +488,300 @@ fn copy_and_the_session_preview_skip_the_boundary() {
         .preview;
     assert!(preview.contains("[tool] earlier result"), "{preview}");
     assert!(!preview.contains("turn_boundary"), "{preview}");
+}
+
+// T115: a message that another process saves between a run's tool request and
+// the run's own result does not stop the run.
+
+type LateOutcome = (bool, Option<Value>, Option<&'static str>);
+
+fn late_success() -> LateOutcome {
+    (true, Some(json!({"stdout": "late output"})), None)
+}
+
+fn is_result_of(message: &SessionMessage, marker: &str) -> bool {
+    message.role == "tool" && message.content.contains(marker)
+}
+
+/// Request, what arrived in between, one boundary for each result that needs
+/// it, and the run's own result; each result is saved once.
+fn assert_both_results(session: &Session, late: &[&str], own: &str) {
+    session
+        .validate_message_sequence()
+        .expect("valid transcript");
+    for marker in late.iter().chain([&own]) {
+        assert_eq!(
+            session
+                .messages
+                .iter()
+                .filter(|message| is_result_of(message, marker))
+                .count(),
+            1,
+            "{marker}: {:?}",
+            session.messages
+        );
+    }
+    let own = session
+        .messages
+        .iter()
+        .position(|message| is_result_of(message, own))
+        .expect("own result");
+    assert!(is_boundary(&session.messages[own - 1]));
+    assert!(is_result_of(
+        &session.messages[own - 2],
+        late.last().expect("late result")
+    ));
+    assert_eq!(
+        session.message_origin(own),
+        crate::session::MessageOrigin::ToolOutput
+    );
+    assert_eq!(
+        session.message_origin(own - 1),
+        crate::session::MessageOrigin::Unknown
+    );
+}
+
+async fn wait_for_file(path: std::path::PathBuf) {
+    tokio::time::timeout(RUN_LIMIT, async {
+        while !path.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("signal file");
+}
+
+/// The command runs until the late results are saved.
+async fn assert_results_during_a_command_are_kept(outcomes: Vec<LateOutcome>) {
+    let root = tempdir().expect("project");
+    let (store, session_id) = approved_session(root.path());
+    let (url, requests) = scripted_form_server(vec![
+        scripted_tool(
+            "command",
+            "run_terminal",
+            json!({
+                "command": "touch started; until [ -e release ]; do sleep 0.1; done; printf 'active %s' output",
+                "affected_paths": ["."],
+            }),
+        ),
+        scripted_final(),
+    ]);
+    use_scripted_provider(root.path(), url);
+    let late = async {
+        wait_for_file(root.path().join("started")).await;
+        for (index, outcome) in outcomes.iter().enumerate() {
+            deliver_background_result(
+                &store,
+                &session_id,
+                root.path(),
+                &format!("task-{index}"),
+                outcome.clone(),
+            )
+            .expect("late result");
+        }
+        std::fs::write(root.path().join("release"), "").expect("release");
+    };
+    let (summary, ()) = tokio::join!(run(root.path(), &session_id, "finish work"), late);
+    let summary = summary.expect("the run continues");
+    assert_eq!(summary.outcome, "completed");
+    let stored = store.load(&session_id).expect("stored");
+    let markers = (0..outcomes.len())
+        .map(|index| format!("execution-task-{index}"))
+        .collect::<Vec<_>>();
+    let markers = markers.iter().map(String::as_str).collect::<Vec<_>>();
+    assert_both_results(&stored, &markers, "active output");
+
+    // The run's own result goes back in the same turn.
+    let requests = requests.try_iter().collect::<Vec<_>>();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[1]["input"].to_string().contains("active output"));
+
+    // A rebuilt context holds the results in their stored order.
+    let (url, requests) = scripted_form_server(vec![
+        scripted_tool("plan", "submit_plan", json!({"steps": ["answer"]})),
+        scripted_final(),
+    ]);
+    use_scripted_provider(root.path(), url);
+    run(root.path(), &session_id, "next prompt")
+        .await
+        .expect("next prompt");
+    let requests = requests.try_iter().collect::<Vec<_>>();
+    assert_eq!(requests.len(), 2);
+    for request in requests {
+        let input = request["input"].to_string();
+        let late = input.find("late output").expect("late result");
+        let own = input.find("active output").expect("own result");
+        assert!(late < own, "{input}");
+    }
+}
+
+#[tokio::test]
+async fn a_background_result_during_a_command_keeps_both_results() {
+    assert_results_during_a_command_are_kept(vec![late_success()]).await;
+}
+
+#[tokio::test]
+async fn a_failed_background_command_during_a_command_keeps_both_results() {
+    assert_results_during_a_command_are_kept(vec![(
+        false,
+        None,
+        Some("late output: exit status 7"),
+    )])
+    .await;
+}
+
+#[tokio::test]
+async fn a_cancelled_background_command_during_a_command_keeps_both_results() {
+    assert_results_during_a_command_are_kept(vec![(
+        false,
+        None,
+        Some("late output: cancelled by user"),
+    )])
+    .await;
+}
+
+#[tokio::test]
+async fn two_background_results_during_a_command_are_kept() {
+    assert_results_during_a_command_are_kept(vec![late_success(), late_success()]).await;
+}
+
+/// Delivers a background result while the user is asked, then agrees.
+struct LateResultWhileAsking {
+    store: SessionStore,
+    session_id: String,
+    root: std::path::PathBuf,
+    asked: AtomicUsize,
+}
+
+impl LateResultWhileAsking {
+    fn new(store: &SessionStore, session_id: &str, root: &Path) -> Arc<Self> {
+        Arc::new(Self {
+            store: store.clone(),
+            session_id: session_id.to_string(),
+            root: root.to_path_buf(),
+            asked: AtomicUsize::new(0),
+        })
+    }
+
+    fn deliver(&self) {
+        assert_eq!(self.asked.fetch_add(1, Ordering::SeqCst), 0, "asked once");
+        deliver_background_result(
+            &self.store,
+            &self.session_id,
+            &self.root,
+            "task-1",
+            late_success(),
+        )
+        .expect("late result");
+    }
+}
+
+#[async_trait::async_trait]
+impl ApprovalHandler for LateResultWhileAsking {
+    async fn handle_approval(&self, _call: &ToolCall, _level: PermissionLevel) -> ApprovalDecision {
+        self.deliver();
+        ApprovalDecision::granted_user()
+    }
+}
+
+#[async_trait::async_trait]
+impl QuestionHandler for LateResultWhileAsking {
+    async fn ask(&self, _question: &str, options: &[String]) -> Result<String, String> {
+        self.deliver();
+        Ok(options[0].clone())
+    }
+}
+
+#[tokio::test]
+async fn a_background_result_during_an_approval_keeps_both_results() {
+    let root = tempdir().expect("project");
+    let (store, session_id) = approved_session(root.path());
+    let (url, _requests) = scripted_form_server(vec![
+        scripted_tool(
+            "command",
+            "run_terminal",
+            json!({
+                "command": "printf x >> executions; printf 'active output'",
+                "affected_paths": ["."],
+            }),
+        ),
+        scripted_final(),
+    ]);
+    use_scripted_provider(root.path(), url);
+    let approval = LateResultWhileAsking::new(&store, &session_id, root.path());
+    let summary = tokio::time::timeout(
+        RUN_LIMIT,
+        run_agent_loop(
+            root.path().to_path_buf(),
+            &session_id,
+            "finish work",
+            AgentLoopConfig {
+                max_steps: 6,
+                approval_handler: Some(approval.clone()),
+                ..Default::default()
+            },
+        ),
+    )
+    .await
+    .expect("bounded run");
+    assert_eq!(approval.asked.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("executions")).expect("command ran"),
+        "x"
+    );
+    assert_eq!(summary.expect("the run continues").outcome, "completed");
+    assert_both_results(
+        &store.load(&session_id).expect("stored"),
+        &["late output"],
+        "active output",
+    );
+}
+
+#[tokio::test]
+async fn a_background_result_during_a_question_keeps_the_answer() {
+    let root = tempdir().expect("project");
+    let (store, session_id) = approved_session(root.path());
+    let (url, _requests) = scripted_form_server(vec![
+        scripted_tool(
+            "question",
+            "ask_question",
+            json!({"question": "Which mode?", "options": ["fast", "full"]}),
+        ),
+        scripted_final(),
+    ]);
+    use_scripted_provider(root.path(), url);
+    let handler = LateResultWhileAsking::new(&store, &session_id, root.path());
+    let summary = run_with(
+        root.path(),
+        &session_id,
+        "finish work",
+        AgentLoopConfig {
+            question_handler: Some(handler.clone()),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(handler.asked.load(Ordering::SeqCst), 1);
+    let stored = store.load(&session_id).expect("stored");
+    assert_eq!(
+        stored.clarifications[0].status,
+        ClarificationStatus::Answered,
+        "{summary:?}"
+    );
+    assert_eq!(summary.expect("the run continues").outcome, "completed");
+    assert_both_results(&stored, &["late output"], "Which mode?");
+}
+
+#[test]
+fn a_tool_result_directly_after_a_tool_result_is_still_refused() {
+    let root = tempdir().expect("project");
+    let store = SessionStore::new(root.path());
+    let session = store.create_session();
+    append_tool_result(&store, &session.id);
+    let error = store
+        .try_append_message(&session.id, "tool", "second")
+        .expect_err("the role rule is unchanged");
+    assert!(error
+        .to_string()
+        .contains("invalid session role transition: Some(\"tool\") -> tool"));
 }

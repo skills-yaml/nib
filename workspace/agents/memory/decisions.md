@@ -1195,3 +1195,20 @@ message uses `Session::push_user_message`. After a tool result it first saves th
 message `{"type":"turn_boundary"}`, in the same write; after any other message it adds
 nothing. The history, the session preview and `/copy` skip this boundary; the model receives
 it.
+
+## 2026-12-28 - T115: a run saves its tool result also after another message
+
+- Type: decision
+- Source: T115
+- Confidence: high
+- Review: independent review before delivery
+- Supersedes: none
+
+Content:
+
+Another process can save a background result or a message to a subagent between a run's tool
+request and the run's own result. The run then saves the boundary of T114 before its result,
+in the same write, with `Session::push_tool_message`. Only a run that saves its own tool
+results may use this function; elsewhere it could hide a wrong order. Background results are
+still saved at once, and no writer waits for the run. A result therefore does not always
+follow its request directly; it names its call.

@@ -1204,3 +1204,16 @@ Content:
 
 Recorded in `decisions.md` how nib adds a user message after a tool result. T114 is in
 `development`, and T115 records a related open problem in `backlog`.
+
+## 2026-12-28 - T115: a run saves its tool result also after another message
+
+- Type: decision
+- Source: T115
+- Confidence: high
+- Review: independent review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` how a run saves its tool result after a message of another process.
+T115 is in `development`; T116 and T119 record related open problems in `backlog`.
