@@ -392,6 +392,11 @@ fn dead_anchor_only_record_without_process_scope_requires_recovery() {
         "{cancel_error}"
     );
     assert!(cancel_error.contains("untracked"), "{cancel_error}");
+    for _ in 0..2 {
+        let listed = list_subagents(root.path()).expect("list");
+        assert_eq!(listed.len(), 1);
+        assert_needs_recovery(root.path(), &record.id, &listed[0]);
+    }
     let reconciled =
         get_subagent_record_internal(root.path(), &record.id).expect("reconciled record");
     assert_eq!(reconciled.status, "running");

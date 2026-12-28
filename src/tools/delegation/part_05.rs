@@ -33,19 +33,28 @@ pub fn list_subagents(project_root: &Path) -> Result<Vec<Value>, String> {
         },
     )?;
     let mut records = Vec::new();
-    let mut running_leases = std::collections::HashSet::new();
+    let mut running_leases = std::collections::HashMap::new();
     for id in record_ids {
         let record = reconcile_subagent_ownership(&project_root, &id)
             .map_err(|error| format!("subagent record must be a regular file: {error}"))?;
         if record.status == "running" {
             if let Some(lease_id) = &record.owner_lease {
-                running_leases.insert(lease_id.clone());
+                running_leases.insert(lease_id.clone(), records.len());
             }
         }
         sync_subagent_task_manager(&record);
         records.push(json!(public_subagent_record(record)));
     }
-    sweep_owner_lease_artifacts(&project_root, &running_leases)?;
+    let leases = running_leases.keys().cloned().collect();
+    for lease_id in sweep_owner_lease_artifacts(&project_root, &leases)? {
+        let shown = &mut records[running_leases[&lease_id]];
+        if shown["error"].is_null() {
+            shown["error"] = json!(format!(
+                "subagent {} is not managed by a running nib at the moment: it may have just ended, or its processes may still be ending. List the subagents again.",
+                shown["id"].as_str().unwrap_or("unknown")
+            ));
+        }
+    }
     records.sort_by(|left, right| {
         left["created_at"]
             .as_str()
@@ -54,10 +63,12 @@ pub fn list_subagents(project_root: &Path) -> Result<Vec<Value>, String> {
     Ok(records)
 }
 
+/// Removes owner leases that no running record needs. Returns the leases of
+/// running records that no nib holds; their files are kept.
 pub(crate) fn sweep_owner_lease_artifacts(
     project_root: &Path,
     running_leases: &std::collections::HashSet<String>,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     sweep_owner_lease_artifacts_with_timeout_and_guard(
         project_root,
         running_leases,
@@ -72,7 +83,7 @@ pub(crate) fn sweep_owner_lease_artifacts_with_timeout_and_guard(
     running_leases: &std::collections::HashSet<String>,
     timeout: Duration,
     mut before_namespace_step: impl FnMut() -> Result<(), String>,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     let nib_path = crate::paths::NibPaths::project_state(project_root);
     match std::fs::symlink_metadata(&nib_path) {
         Ok(metadata)
@@ -84,7 +95,7 @@ pub(crate) fn sweep_owner_lease_artifacts_with_timeout_and_guard(
             ));
         }
         Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => {
             return Err(format!(
                 "failed to inspect subagent owner lease namespace: {error}"
@@ -227,6 +238,8 @@ pub(crate) fn sweep_owner_lease_artifacts_with_timeout_and_guard(
 
             let mut lease_ids = lease_ids.into_iter().collect::<Vec<_>>();
             lease_ids.sort();
+            let mut unowned = Vec::new();
+            let mut kept_quarantines = std::collections::HashSet::new();
             for lease_id in lease_ids {
                 let record_is_running = running_leases.contains(&lease_id);
                 let visible = owner_lease_path(project_root, &lease_id)?;
@@ -257,10 +270,16 @@ pub(crate) fn sweep_owner_lease_artifacts_with_timeout_and_guard(
                 let has_anchor =
                     anchor_state.canonical.is_some() || anchor_state.quarantine.is_some();
                 match authority.try_lock() {
+                    // The record still needs its lease, so every file stays,
+                    // also one that an interrupted deletion has renamed.
                     Ok(()) if record_is_running => {
-                        return Err(format!(
-                            "running subagent owner lease is unlocked; artifacts were preserved: {lease_id}"
-                        ));
+                        kept_quarantines.extend(
+                            [&visible_state, &anchor_state]
+                                .into_iter()
+                                .filter_map(|state| state.quarantine_path.file_name())
+                                .map(std::ffi::OsStr::to_os_string),
+                        );
+                        unowned.push(lease_id);
                     }
                     Ok(()) => {
                         if let Some(visible_directory) = &visible_directory {
@@ -309,6 +328,12 @@ pub(crate) fn sweep_owner_lease_artifacts_with_timeout_and_guard(
                 let Some(directory) = directory else {
                     continue;
                 };
+                if quarantine
+                    .file_name()
+                    .is_some_and(|name| kept_quarantines.contains(name))
+                {
+                    continue;
+                }
                 if !directory.path_exists(quarantine)? {
                     continue;
                 }
@@ -334,7 +359,7 @@ pub(crate) fn sweep_owner_lease_artifacts_with_timeout_and_guard(
                 }
             }
             ensure_subagent_reconciliation_deadline(Some(deadline))?;
-            Ok(())
+            Ok(unowned)
         },
     )
 }
@@ -356,7 +381,23 @@ pub(crate) fn get_subagent_record_internal(
     Ok(record)
 }
 
+/// Explains a subagent that nib cannot recover by itself. Shown, never saved.
+pub(crate) fn recovery_message(record: &SubagentRecord) -> Option<String> {
+    let outcome = record.result.as_ref()?.get("outcome")?;
+    (record.status == "running" && outcome == "recovery_required").then(|| {
+        format!(
+            "subagent {} needs recovery: no running nib manages it, and nib cannot prove that its processes have ended. nib checks again each time the subagent is read. nib has not removed its worktree {} or its branch {}.",
+            record.id,
+            record.worktree_path.display(),
+            record.branch
+        )
+    })
+}
+
 pub(crate) fn public_subagent_record(mut record: SubagentRecord) -> SubagentRecord {
+    if record.error.is_none() {
+        record.error = recovery_message(&record);
+    }
     record.execution_generation = None;
     record.owner_lease = None;
     record.result = record

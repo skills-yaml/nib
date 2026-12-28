@@ -1138,3 +1138,16 @@ Content:
 
 Recorded in `decisions.md` that checks use the real folder of a command, not the redacted
 one in its result. T104 is in `development`.
+
+## 2026-12-28 - T106: one subagent never fails the whole list
+
+- Type: decision
+- Source: T106
+- Confidence: high
+- Review: independent review of the lease check before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` how the subagent list treats a subagent that no running nib
+manages, and which lease files are kept. T106 is in `development`.

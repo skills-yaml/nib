@@ -1117,3 +1117,18 @@ The `cwd` in a tool result is redacted: it can name a folder that does not exist
 different folders can look the same. A check that needs the real folder takes it from
 `ToolExecutor::last_terminal_cwd`, which belongs to the latest call only and is never saved
 or shown. Without a real folder, the merge of a subagent's work is refused.
+
+## 2026-12-28 - T106: one subagent never fails the whole list
+
+- Type: decision
+- Source: T106
+- Confidence: high
+- Review: independent review of the lease check before delivery
+- Supersedes: none
+
+Content:
+
+A running subagent whose owner lease nobody holds is a valid state: nib was killed, and
+cleanup is still running or cannot be proved. Listing explains it in that subagent's entry
+and never fails because of it. The explanation is shown, not saved. The lease check keeps
+every lease file of a running record, also one that an interrupted deletion has renamed.

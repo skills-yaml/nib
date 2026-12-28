@@ -671,6 +671,79 @@ pub(crate) fn install_completed_process_scope_with_live_lease(
     (proof, lease)
 }
 
+/// A running subagent whose nib and supervisor have ended. A held cleanup lease
+/// stands for a supervisor that is still cleaning up.
+pub(crate) struct UnownedSubagent {
+    pub(crate) store: crate::sandbox::process::ProcessScopeStore,
+    pub(crate) scope: crate::sandbox::process::ProcessScopeRecord,
+    pub(crate) cleanup_lease: Option<crate::sandbox::process::CleanupLease>,
+    pub(crate) owner_files: [PathBuf; 2],
+}
+
+pub(crate) fn unowned_subagent_fixture(
+    root: &Path,
+    id: &str,
+    cleanup_began: bool,
+    hold_cleanup_lease: bool,
+) -> UnownedSubagent {
+    let owner_lease = SubagentOwnerLease::create(root).expect("owner lease");
+    let generation = owner_lease.execution_generation;
+    let owner_files = [
+        owner_lease.visible_path.clone(),
+        owner_lease.anchor_path.clone(),
+    ];
+    let mut record = record_fixture(root, id, "running");
+    attach_execution_ownership(&mut record, &owner_lease);
+    write_subagent_record(root, &record).expect("running record");
+    drop(owner_lease);
+    let mut ended = crate::sandbox::process::ProcessIdentity::current().expect("identity");
+    ended.start_marker.push('0');
+    let store = crate::sandbox::process::ProcessScopeStore::open(root).expect("scope store");
+    let mut scope = store
+        .prepare(
+            id,
+            "subagent",
+            generation,
+            ended.clone(),
+            crate::sandbox::process::ProcessScopeBackend::LinuxPidNamespace,
+        )
+        .expect("prepared scope");
+    let cleanup_lease = hold_cleanup_lease.then(|| {
+        store
+            .acquire_cleanup_lease(&scope)
+            .expect("held cleanup lease")
+    });
+    let lease_id = scope.cleanup_lease_id.clone();
+    scope = store
+        .mark_running(id, generation, &lease_id, ended.clone(), ended)
+        .expect("running scope");
+    if cleanup_began {
+        scope = store
+            .begin_cleanup(id, generation, &lease_id, "fixture")
+            .expect("cleanup begins");
+    }
+    UnownedSubagent {
+        store,
+        scope,
+        cleanup_lease,
+        owner_files,
+    }
+}
+
+/// The entry names the subagent and says where its work is.
+pub(crate) fn assert_needs_recovery(root: &Path, id: &str, shown: &Value) {
+    assert_eq!(shown["status"], "running", "{shown}");
+    assert_eq!(shown["result"]["outcome"], "recovery_required", "{shown}");
+    let error = shown["error"].as_str().unwrap_or_default();
+    for part in [
+        format!("subagent {id} needs recovery"),
+        root.join("worktree").display().to_string(),
+        format!("nib/subagent/{id}"),
+    ] {
+        assert!(error.contains(&part), "{part}: {shown}");
+    }
+}
+
 pub(crate) fn terminal_record_fixture(
     root: &Path,
     id: &str,
