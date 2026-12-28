@@ -64,6 +64,7 @@ fn fallback_preparation_crash_child() {
     // The boundary is under test, not the five-second production limit, which a
     // short stall of the disk can use up. The parent waits 20 seconds.
     let _timeout = SpawnPreparationTimeoutGuard::set(Duration::from_secs(15));
+    let _reconciliation_timeout = SpawnReconciliationTimeoutGuard::set(Duration::from_secs(15));
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -83,6 +84,7 @@ fn spawn_handoff_crash_child() {
         return;
     };
     let _timeout = SpawnPreparationTimeoutGuard::set(Duration::from_secs(15));
+    let _reconciliation_timeout = SpawnReconciliationTimeoutGuard::set(Duration::from_secs(15));
     let phase = std::env::var(HANDOFF_CRASH_CHILD_PHASE).expect("handoff crash phase");
     let ready = PathBuf::from(
         std::env::var_os(HANDOFF_CRASH_CHILD_READY).expect("handoff crash ready path"),
@@ -111,6 +113,7 @@ fn spawn_handoff_crash_child() {
 #[cfg(any(unix, windows))]
 #[test]
 fn killed_spawn_handoff_boundaries_never_leave_unlaunchable_running_state() {
+    let _reconciliation_timeout = SpawnReconciliationTimeoutGuard::set(Duration::from_secs(30));
     for phase in [
         "record_published",
         "manager_registered",
@@ -427,6 +430,7 @@ fn spawn_intent_and_session_atomic_phase_crashes_reconcile_exactly() {
 #[cfg(any(unix, windows))]
 #[test]
 fn killed_fallback_namespace_phases_reconcile_exact_planned_artifacts() {
+    let _reconciliation_timeout = SpawnReconciliationTimeoutGuard::set(Duration::from_secs(30));
     for phase in ["directory", "marker", "anchor", "sync", "final"] {
         let root = tempfile::tempdir().expect("project root");
         initialize_spawn_test_repository(root.path());
