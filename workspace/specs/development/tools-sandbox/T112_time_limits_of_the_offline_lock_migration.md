@@ -16,10 +16,11 @@ process held the lock, and an error of the work itself was dropped.
 `global_subagent_legacy_lock_migration_is_bounded_and_fails_closed_for_live_owner` with this
 error. The identical tree had passed on macOS in run [52273584995](https://github.com/skills-yaml/nib/actions/runs/52273584995). The
 Linux and Windows jobs of the failed run passed. Attempt 2 of the
-macOS job was cancelled, because GitHub had no free machine; that gives no result. The result
-of attempt 3 is to be recorded here before integration.
+macOS job was cancelled, because GitHub had no free machine; that gives no result. Attempt 3
+passed, so the run is now green on Linux, macOS and Windows for the same commit, which does not
+contain this change.
 
-**Cause:** slow work is strongly supported, not proven. Neighbouring tests were 2.5 to 7
+**Cause:** unproven, also after attempt 3. Slow work is strongly supported. Neighbouring tests were 2.5 to 7
 times slower in the failed run, and the old error cannot tell the two cases apart.
 
 **Reproduced on Linux** at `cfcb80f`, with the 96 lock pairs of that test and a pause of 5.1
@@ -133,5 +134,7 @@ Rationale: The rule for limits and timeout errors of delegation locks is recorde
   findings were then added: the error names an earlier holder, a migration that was completed
   too late is not to be continued, and the tests wait less on Windows. The tests for the first
   two failed before this follow-up and pass with it.
+- **2026-12-28:** Attempt 3 of the failed run on `main` passed on macOS. This does not explain the
+  first failure.
 - **Open:** `task versions:check` refuses a development spec whose version is not reserved, and
   `task docs:check` and `task check` stop at that step. Their other steps pass.

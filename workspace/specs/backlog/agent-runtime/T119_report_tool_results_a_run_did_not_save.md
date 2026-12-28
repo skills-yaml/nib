@@ -12,16 +12,20 @@ repeat them.
 - **Reproduced** on Linux on 2026-12-28 for a run that a background result had stopped
   ([T115](../../development/agent-runtime/T115_background_result_during_a_running_tool.md)
   prevents that cause).
-- **From reading:** cancelling or killing a run after the first command of a group, and an
-  internal error before the message is saved, have the same effect. If nib stops while a
+- **Reproduced** on Linux on 2026-12-28 with a real process: nib was killed after a command had
+  completed and before its result was saved for the model. The next run did not report the
+  command.
+- **From reading:** cancelling a run after the first command of a group, and an internal error
+  before the message is saved, have the same effect. If nib stops while a
   command runs, only the start of the command is recorded.
 
 **Target outcome:** the next run tells the model which calls of the interrupted request were
 executed, with their saved results, and which ones have an unknown outcome.
 
-**Related, reproduced with a test that times the arrival:** a run reports the last stored message
-as its answer. If a background result arrives after the answer of the model, but before the
-run has ended, that result is reported instead. From reading, `nib run` prints it, a gateway
+**Related, reproduced on Linux with a temporary test that times the arrival:** a run reports the
+last stored message as its answer. If a background result arrives after the answer of the model,
+but before the run has ended, that result is reported instead. This window was about 0.14 to
+0.35 seconds long in a debug build. From reading, `nib run` prints it, a gateway
 reply sends it, and a parent receives it from its subagent. The answer itself is saved.
 
 ## Scope
@@ -87,3 +91,5 @@ Rationale: This proposal records no durable decision. Reset to pending when deve
 
 - **2026-12-28:** Created in backlog during the planning of T115. No code change or version
   reservation.
+- **2026-12-28:** Added the case of a killed process, now reproduced, and the length of the window
+  for a late result. The temporary test is not in the repository.

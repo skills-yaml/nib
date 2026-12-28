@@ -48,8 +48,9 @@ executes a tool or waits for the user never stops that run, and both results are
 - Results that are missing because a run was cancelled or killed, and sessions that already
   lost a result; see
   [T119](../../backlog/agent-runtime/T119_report_tool_results_a_run_did_not_save.md).
-- A background result that arrives while nib compresses the history, or just before a run
-  ends; see Risks.
+- A background result that arrives while nib compresses the history, see
+  [T121](../../backlog/agent-runtime/T121_message_during_history_compression.md), or just before
+  a run ends; see Risks.
 
 ## Acceptance Criteria
 
@@ -93,8 +94,12 @@ executes a tool or waits for the user never stops that run, and both results are
   names its call, so the model can match them.
 - **Hidden mistakes:** the function accepts orders that failed before. Only the places where a
   run saves its own tool results may use it.
-- **Not covered, from reading:** a message that arrives while nib compresses the history
-  automatically still ends the run with `compression_failed`, because the history changed.
+- **Not covered, reproduced:** a message that arrives while nib compresses the history
+  automatically still ends the run with `compression_failed`, because the history changed. This
+  was seen on Linux with a real worker, at `2b7d239` and with 0.8.3; see
+  [T121](../../backlog/agent-runtime/T121_message_during_history_compression.md).
+- **Subagents:** a spawned subagent cannot run terminal commands. In practice, a message reaches
+  it during its slow read-only tools.
 - **Not covered, reproduced:** a background result that arrives after the last answer, but
   before the run has ended, is reported as the answer of the run; see T119.
 - **`/rewind`, from reading:** nib refuses it while its own run is active, but it does not check
@@ -136,5 +141,6 @@ Rationale: How a run saves its tool result after another message is recorded in
   in `tests/durable_tasks.rs`, 28 in `tests/delegation.rs`, 17 in
   `tests/session_roundtrip.rs` and 71 in `tests/test_runtime_e2e.rs`. macOS and Windows have
   not run this change.
+- **2026-12-28:** The compression case was reproduced with a real worker and moved to T121.
 - **Open:** `task versions:check` refuses a development spec whose version is not reserved, and
   `task docs:check` and `task check` stop at that step. Their other steps pass.
