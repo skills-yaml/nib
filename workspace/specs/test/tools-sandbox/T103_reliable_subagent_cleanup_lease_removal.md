@@ -2,7 +2,7 @@
 
 State: test
 Primary Feature: tools-sandbox
-Status Rationale: Confirmed shared development merge e12c14ad7220f138d8a3ababd7ce7a80a198acf9 via PR #96 on 2026-12-28, pinned to head 6ee56c6 with an identical tree; independently reviewed at ebcd7f6 for locking and data integrity; hosted Linux/macOS CI passed on that head, and CI run 52230970954 passed on Linux, macOS and Windows for the same commit; patch 0.8.3 (nib-subagent-cleanup-lease) applied once; test evidence for AC-3 is incomplete; main delivery remains pending.
+Status Rationale: Confirmed shared development merge e12c14ad7220f138d8a3ababd7ce7a80a198acf9 via PR #96 on 2026-12-28, pinned to head 6ee56c6 with an identical tree; independently reviewed at ebcd7f6 for locking and data integrity; hosted Linux/macOS CI passed on that head, and CI run 52230970954 passed on Linux, macOS and Windows for the same commit; patch 0.8.3 (nib-subagent-cleanup-lease) applied once; AC-3 narrowed on 2026-12-28 to reading a subagent and met on Linux only until hosted CI has run its test; listing is T106; main delivery remains pending.
 
 ## Problem and Outcome
 
@@ -22,6 +22,14 @@ reader that has just found the lease can then fail to open it. Effects:
 - **From reading:** listing subagents, messaging one and merging one can fail once and
   work on a retry. On macOS and Windows the affected subagent would stay `running` with
   `recovery_required`.
+- **Correction of 2026-12-28:** the last sentence above was wrong. This code cannot start
+  subagents on macOS and Windows, because `ProcessScopeBackend::production()` always refuses
+  there. It can matter on those systems only for records created elsewhere or by an older
+  version.
+- **Addition of 2026-12-28:** while a subagent stays `running` with `recovery_required`,
+  listing fails every time, not once, and cancelling it fails too. Reading it by its ID
+  works. This was observed on Linux with a missing cleanup lease. See
+  [T106](../../backlog/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md).
 
 **Target outcome:** removing one subagent's lease never disturbs another operation, and a
 finished subagent keeps its result when its lease cannot be removed in time.
@@ -41,6 +49,7 @@ finished subagent keeps its result when its lease cannot be removed in time.
 - Changing the lock time limit.
 - Automatic recovery of a lost supervisor on macOS and Windows.
 - Changing the format of saved results.
+- Listing subagents while one of them needs recovery ([T106](../../backlog/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md)).
 
 ## Acceptance Criteria
 
@@ -48,12 +57,18 @@ finished subagent keeps its result when its lease cannot be removed in time.
 | --- | --- | --- |
 | AC-1 | A cleanup lease is not removed while another operation holds the store lock. | Tests for a finished and for a rejected launch, with a fixed order of events. |
 | AC-2 | Reading, listing and finishing other subagents do not fail because a lease is being removed, and a subagent's finished output is not discarded because its cleanup lease cannot be removed in time. | Tests with a real supervised process, a scan during a removal and a busy lock; delegation tests with several subagents. |
-| AC-3 | A lease that is missing without proof of cleanup is still reported. | Existing scope and delegation tests stay unchanged and pass. |
+| AC-3 | Reading a subagent whose lease is missing without proof of cleanup still reports that. Narrowed on 2026-12-28, see below. | Existing scope and delegation tests stay unchanged and pass; a test that reads such a subagent. |
 | AC-4 | An interrupted removal can still be recovered. | Existing quarantine tests, with every assertion kept. |
 | AC-5 | A lease left by a supervisor that has ended is removed when the finished subagent is next read, on every platform. A lease that is still held, or belongs to another run, is kept. | Portable scope and delegation tests. |
 | AC-6 | If saving the completed scope reports an error after the record was saved, the saved record is used. | Unit test for a completed and an uncompleted scope. |
 | AC-7 | The check before an unfinished state move does not ask the user to move a file that no longer exists, and does not count a file that disappeared as an ended process. | Tests with one disappearing file and with one in each check. |
 | AC-8 | The full gates pass, including Windows before main delivery. | `task verify` and hosted CI. |
+
+**AC-3 was narrowed on 2026-12-28**, after the merge into `development`. It read "A lease
+that is missing without proof of cleanup is still reported" and did not say by which
+operation. The new test showed that listing subagents fails in this case instead of
+reporting the subagent. That defect is older than this task, which did not change the code
+concerned, and has its own spec, [T106](../../backlog/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md).
 
 ## Acceptance Evidence
 
@@ -68,10 +83,12 @@ tests passed on Linux, macOS and Windows in hosted CI run
   `a_busy_store_lock_does_not_lose_a_finished_result` and
   `subagents_that_finish_together_keep_their_results` use real supervised processes and
   run on Linux only.
-- **AC-3: open.** Tests show that a missing lease is reported as missing, and that a
-  running subagent without a scope record needs recovery. No test covers a subagent whose
-  scope record is unfinished and whose lease is missing. This task did not change that
-  code.
+- **AC-3 as narrowed: met on Linux only.**
+  `an_unfinished_subagent_without_its_cleanup_lease_needs_recovery` was added after
+  `6ee56c6` and passed locally on Linux. It is not specific to Linux, but hosted CI has not
+  run it yet, so macOS and Windows are open. It reads a subagent twice, before and after its
+  cleanup began: the subagent stays `running` with `recovery_required`, and its scope record
+  is kept.
 - **AC-4: met.** `cleanup_lease_final_delete_preserves_quarantine_after_deadline_expiry` and
   `launch_abort_lease_delete_preserves_quarantine_and_retries_with_fresh_deadline`, with
   every assertion kept.
@@ -86,7 +103,8 @@ tests passed on Linux, macOS and Windows in hosted CI run
 
 ## Test Evidence
 
-Recorded 2026-12-28 on Linux, before review:
+Recorded 2026-12-28 on Linux, before review, except for the AC-3 test, which was added after
+the merge:
 
 - The tests for AC-1, AC-2 (a scan during a removal), AC-5, AC-6 and AC-7 failed without the
   fix and pass with it. For AC-6 and AC-7 the old behavior was put back for the failing run.
@@ -95,6 +113,10 @@ Recorded 2026-12-28 on Linux, before review:
   now kept when the lease cannot be removed.
 - In the real delegation flow, with the same temporary pause as under "Problem and
   Outcome", both subagents kept their summaries.
+- The test for AC-3 passed without a product change. To show that it can fail, the code was
+  changed temporarily in two ways, and it failed both times: when the missing lease was
+  ignored, no outcome was reported; when it was treated as proof of cleanup, the subagent was
+  recorded as `failed`.
 - In the two quarantine tests for AC-4 the limit now also covers taking the lock, so it is
   longer; no assertion changed.
 
@@ -126,6 +148,9 @@ Recorded 2026-12-28 on Linux, before review:
 - Lock order is unchanged: the subagent record lock, then the store lock. Removing a lease
   takes the store lock and never runs inside it.
 - Known limits:
+  - While one subagent needs recovery, for example because its cleanup lease is missing,
+    listing subagents fails every time and that subagent cannot be cancelled. Reading a
+    subagent by its ID works. This was observed on Linux. See [T106](../../backlog/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md).
   - If the scope cannot be marked complete within its time limit, for example because the
     lock stays busy, the output is still lost and the subagent is not recorded as
     completed.
@@ -164,6 +189,9 @@ recorded in [workspace/agents/memory/decisions.md](../../../agents/memory/decisi
   Linux: 2,240 tests, no failures.
 - **2026-12-28:** PR [#96](https://github.com/skills-yaml/nib/pull/96) merged this task into `development` as
   `e12c14ad7220f138d8a3ababd7ce7a80a198acf9`. Moved to `test`.
+- **2026-12-28:** AC-3 narrowed to reading a subagent and its test added, without a product
+  change. Listing moved to T106. The statement about macOS and Windows under "Problem and
+  Outcome" was corrected.
 
 ## Integration Evidence
 
