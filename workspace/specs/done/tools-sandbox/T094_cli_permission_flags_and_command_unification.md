@@ -1,8 +1,9 @@
 # T094: CLI Permission Flags, Interactive Command Unification, and Usage Updates
 
-State: test
+**Status:** Done.
+State: done
 Primary Feature: tools-sandbox
-Status Rationale: Confirmed shared development merge 6ecc8bb459d6f1cc0997a82a9b2f178b790a24c6 via PR #83 on 2026-12-17 after independent Claude Opus reviews, full host task verify and task smoke:interactive, and hosted Linux/macOS CI; applied minor 0.8.0 (nib-cli-permissions); development publication of 0.8.0 verified at a7157c7; acceptance evidence recorded 2026-12-27; AC-2 and AC-5 completed by T098, integrated at 5b363af; Windows evidence recorded 2026-12-28 from CI run 52196160798 of 3cf6037, which contains this change; main delivery remains pending; T103, which fixes the Linux test failure of CI run 52208986079, is integrated at e12c14a, and the revision delivered to main needs its own passing run.
+Status Rationale: Confirmed shared development merge 6ecc8bb459d6f1cc0997a82a9b2f178b790a24c6 via PR #83 on 2026-12-17 after independent Claude Opus reviews, full host task verify and task smoke:interactive, and hosted Linux/macOS CI; applied minor 0.8.0 (nib-cli-permissions); development publication of 0.8.0 verified at a7157c7; acceptance evidence recorded 2026-12-27; AC-2 and AC-5 completed by T098, integrated at 5b363af; Windows evidence recorded 2026-12-28 from CI run 52196160798 of 3cf6037, which contains this change; verified main delivery bf76e8e via PR #85 on 2026-12-28, pinned to head e4670d9 with an identical tree, after CI run 52273584995 passed on Linux, macOS and Windows at that head; publication tracked separately.
 
 ## Problem and Outcome
 
@@ -76,7 +77,7 @@ Status Rationale: Confirmed shared development merge 6ecc8bb459d6f1cc0997a82a9b2
 Recorded 2026-12-27 against `a7157c76fa20f8c29b2ac9fca759164941cdfb62`. Line numbers refer to that revision. Verdicts below cover Linux and macOS at that revision; "Windows evidence" covers Windows.
 
 - **AC-1: met on Linux/macOS.** `PermissionArgs` (`src/main.rs:23`) defines the three flags and the `--dangerously-skip-permissions` / `--permission-mode` conflict. It is flattened into `ChatArgs` (`src/chat/split_00.rs:8`), `TuiArgs` (`src/main.rs:452`) and `RunArgs` (`src/run.rs:142`). Tests: `permission_flags_share_canonical_values_and_defaults` (`src/main.rs:213`) and `permission_flags_reject_invalid_values_aliases_and_conflicts` (`src/main.rs:241`).
-- **AC-2: met on Linux/macOS, together with [T098](../../test/tools-sandbox/T098_session_change_posture_visibility.md).** T094 alone met it only in part: plain mode showed no posture or warning after changing session, and `full-access` had a label but no warning line. The first version of this record wrongly said met. T098 corrected both at `5b363af`; its evidence is in that spec. The references below cover startup and the TUI footer. `resolve_startup_session` (`src/tui/mod.rs:89`) checks and saves the startup posture for plain mode (`src/chat/split_00.rs:597`) and the TUI (`src/tui/mod.rs:217`). `footer_line` (`src/tui/chrome.rs:707`) and `apply_permission_warning` (`src/tui/state.rs:99`) show the TUI warnings. Plain-mode tests in `tests/interactive_cli.rs`: defaults (`:63`), applied and preserved posture with warnings (`:85`), and refusal of untrusted full access before a session is created (`:153`). TUI tests: `src/tui/mod.rs:323` and `:351`, and `src/tui/tests/render.rs:1054` and `:1070`.
+- **AC-2: met on Linux/macOS, together with [T098](../../done/tools-sandbox/T098_session_change_posture_visibility.md).** T094 alone met it only in part: plain mode showed no posture or warning after changing session, and `full-access` had a label but no warning line. The first version of this record wrongly said met. T098 corrected both at `5b363af`; its evidence is in that spec. The references below cover startup and the TUI footer. `resolve_startup_session` (`src/tui/mod.rs:89`) checks and saves the startup posture for plain mode (`src/chat/split_00.rs:597`) and the TUI (`src/tui/mod.rs:217`). `footer_line` (`src/tui/chrome.rs:707`) and `apply_permission_warning` (`src/tui/state.rs:99`) show the TUI warnings. Plain-mode tests in `tests/interactive_cli.rs`: defaults (`:63`), applied and preserved posture with warnings (`:85`), and refusal of untrusted full access before a session is created (`:153`). TUI tests: `src/tui/mod.rs:323` and `:351`, and `src/tui/tests/render.rs:1054` and `:1070`.
 - **AC-3: met on Linux/macOS.** `run_posture` (`src/run.rs:182`) prints the posture and warnings, and refuses a `--sandbox` level that cannot apply. In `src/tools/executor/split_01.rs`, the deny check (`:1562`) runs before the `auto` grant (`:1692`). Tests: `run_keeps_agent_mode_and_yes_flags` (`src/main.rs:310`), `run_refuses_full_access_where_the_sandbox_is_required` (`src/run.rs:724`), `tests/interactive_cli.rs:1056` (denial without input) and `:1087` (deny rules under `--dangerously-skip-permissions`), and `tests/executor.rs:396` (deny under `auto` and `--yes`) and `:477` (project pins under `auto`).
 - **AC-4: met on Linux/macOS.** `project_permission_mode` (`src/interactive/split_02.rs:688`) maps canonical names and legacy aliases. Tests: parsing (`src/interactive/test_part_0.rs:993`), help and completions (`src/interactive/test_part_0.rs:1075`), saved canonical names and `/mode` precedence (`src/interactive/test_part_1.rs:360`), and completion rows (`src/tui/tests/render.rs:1196`).
 - **AC-5: met on Linux/macOS, together with T098.** T094 alone met it only in part: with a separate profile root, `/status` and `/sandbox` checked the launch folder instead of the folder the run uses. T098 corrected this at `5b363af`. `session_sandbox_command` (`src/interactive/split_02.rs:826`) enforces trust and calls `sandbox_boundary_pin` (`:800`). `session_execution_posture` (`src/interactive/split_01.rs:1712`) supplies the displayed posture, and `resolve_sandbox_override` (`src/agent/loop/inner.rs:8`) applies the level to a run. Tests in `src/interactive/test_part_1.rs`: trust, pins and idle requirement (`:426`), recovery with `/sandbox default` (`:492`), and forks (`:530`). Further tests: completions (`src/tui/tests/render.rs:1238`) and override precedence and saved full-access trust (`src/agent/loop/inner.rs:1967-2030`).
@@ -88,10 +89,13 @@ Windows evidence, recorded 2026-12-28: full CI run [52196160798](https://github.
 - **AC-1, AC-2, AC-4 and AC-5: met on Windows.** Every test named for them above, and the tests of T098 that complete AC-2 and AC-5, ran and passed there.
 - **AC-3: met on Windows.** The tests named above passed there, including the deny rules under `--dangerously-skip-permissions`, except `one_shot_without_input_denies_prompts_instead_of_waiting`, which runs only on Unix. That case is not part of the criterion and has no Windows evidence.
 - **AC-6: met on Windows.** The help and completion tests passed there; the documents are the same on every platform.
-- **AC-7: met for that revision.** The Windows job passed the checks, the full tests and the native interactive smoke. `task verify` and `task smoke:interactive` ran on Linux. The revision delivered to `main` needs its own passing run.
+- **AC-7: met for that revision.** The Windows job passed the checks, the full tests and the native interactive smoke. `task verify` and `task smoke:interactive` ran on Linux.
+
+Evidence for the delivery to `main`, recorded 2026-12-28: full CI run [52273584995](https://github.com/skills-yaml/nib/actions/runs/52273584995) of `e4670d9`, whose files are identical to the merge into `main`, passed on Linux, macOS and Windows, including the native interactive smoke on each. Every test named for AC-1 to AC-6 passed there on all three platforms, except the Unix-only one named under AC-3 for Windows. **All criteria are met.**
 
 Limits of this evidence:
 
+- Known limit, reproduced with 0.7.3 in the final review for `main`: if a version of nib older than 0.8.0 saves a session that 0.8.x created or used, it drops the session's saved sandbox level. 0.8.x then uses and shows the default, which from reading the code is the configured level. The level must be chosen again in that session.
 - No pseudo-terminal test launches the TUI with the new flags. TUI coverage uses in-process state and rendering tests.
 - The `--dangerously-skip-permissions` deny test covers `config.toml`, `permissions.json` and `AGENTS.md`, but not a deny from a skill or `CLAUDE.md`.
 - CLI and in-app help are checked by assertions, not snapshots.
@@ -131,7 +135,7 @@ Limits of this evidence:
 
 - **Security / accidental privilege escalation:** `--dangerously-skip-permissions` lowers friction for autonomous execution. Mitigations: explicit long flag name (no short alias), conflict with `--permission-mode`, visible warning badge/text in all renderers, `deny` rules remain enforced, and project-pinned sandbox/boundary policies still fail closed.
 - **CLI & script backward compatibility:** Existing scripts using `nib run --mode execute|plan`, `nib run --permission-mode ...`, `nib run --sandbox ...`, `nib run --yes`, or `/permissions manual|smart|off` continue to work without breaking changes.
-- **Rollback:** All changes are additive CLI/command/doc updates; reverting the commit restores prior CLI and slash-command behavior with no persisted state or schema migration required.
+- **Rollback:** All changes are additive CLI/command/doc updates; reverting the commit restores prior CLI and slash-command behavior without a migration. An older version drops the saved sandbox level of a session when it saves that session; see the known limit under "Acceptance Evidence".
 
 ## Version Impact
 
@@ -153,9 +157,12 @@ and [workspace/agents/memory/changelog.md](../../../agents/memory/changelog.md).
 - **2026-12-17:** Promoted `T094` from `backlog` to `development` on `feature/t094-cli-permissions`; reconciled published `0.7.3` (`development-latest` at `643a9b6532fffa7bfc15a0d655cbd8efa1885ce9`) and applied fresh minor reservation `0.8.0` (`nib-cli-permissions`) to `Cargo.toml`, `Cargo.lock`, and `skills.yaml`.
 - **2026-12-17:** Completed all subtasks (`ST-1`..`ST-4`) through Codex Sol (`xhigh`) Planners/Developers and independent Claude Opus Reviewers (`VERDICT: APPROVE`), passed host `task verify` and `task smoke:interactive`, passed Stage 5 final Claude Opus integration review (`VERDICT: APPROVE`), passed hosted `CI/Validate` and `CI/macOS Tests`, and merged PR #83 into `development` at `6ecc8bb459d6f1cc0997a82a9b2f178b790a24c6`.
 - **2026-12-27:** Recorded acceptance evidence for AC-1 to AC-7 on Linux/macOS and resolved Memory Impact to `updated`. Verified that public `development-latest/nib-release.json` binds `0.8.0` to `a7157c76fa20f8c29b2ac9fca759164941cdfb62` with all four native archives (Release Artifacts run [50066620165](https://github.com/skills-yaml/nib/actions/runs/50066620165)), and marked `nib-cli-permissions` `released`. `T094` stays in `test`; Windows verification, main delivery and production publication remain pending.
-- **2026-12-27:** The final review for main found that AC-2 and AC-5 were recorded as met too early. Corrected both to partly met; [T098](../../test/tools-sandbox/T098_session_change_posture_visibility.md) completes them under patch `0.8.1`. `T094` stays in `test`.
-- **2026-12-27:** [T098](../../test/tools-sandbox/T098_session_change_posture_visibility.md) was integrated at `5b363afc93c8e7b297e72775a8d2640960ec9e20` via PR #88. AC-2 and AC-5 are now met on Linux/macOS by both specs together. `T094` stays in `test`.
+- **2026-12-27:** The final review for main found that AC-2 and AC-5 were recorded as met too early. Corrected both to partly met; [T098](../../done/tools-sandbox/T098_session_change_posture_visibility.md) completes them under patch `0.8.1`. `T094` stays in `test`.
+- **2026-12-27:** [T098](../../done/tools-sandbox/T098_session_change_posture_visibility.md) was integrated at `5b363afc93c8e7b297e72775a8d2640960ec9e20` via PR #88. AC-2 and AC-5 are now met on Linux/macOS by both specs together. `T094` stays in `test`.
 - **2026-12-28:** Recorded the Windows evidence from full CI run [52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) of `3cf6037`. `T094` stays in `test`; main delivery and production publication remain pending.
+- **2026-12-28:** PR [#85](https://github.com/skills-yaml/nib/pull/85) merged `development`
+  into `main` as `bf76e8e47abd3d44a093daaca9019b58a0e44376`. Moved to `done`. Added the known
+  limit for sessions that an older nib saves.
 
 ## Integration Evidence
 
@@ -163,3 +170,22 @@ Revision: 6ecc8bb459d6f1cc0997a82a9b2f178b790a24c6
 Outcome: passed
 
 PR [#83](https://github.com/skills-yaml/nib/pull/83) merged into shared `development` at `6ecc8bb459d6f1cc0997a82a9b2f178b790a24c6` (pinned to verified head `98db1f2`) on 2026-12-17 after independent Claude Opus reviews, full host `task verify` and `task smoke:interactive`, and hosted `CI/Validate` + `CI/macOS Tests`. Moves `T094` to `test` under applied minor reservation `0.8.0` (`nib-cli-permissions`); main delivery and publication remain separate.
+
+## Main Merge Evidence
+
+Revision: bf76e8e47abd3d44a093daaca9019b58a0e44376
+Outcome: passed
+
+PR [#85](https://github.com/skills-yaml/nib/pull/85) merged `development` into shared `main` on
+2026-12-28T11:01:15Z, pinned to head `e4670d9499de5f195b2d9eea6dc41fc5022b3394`. The merged
+tree is identical to that head.
+
+Full CI run [52273584995](https://github.com/skills-yaml/nib/actions/runs/52273584995) passed
+on that head with no failed test: 4,843 test results on Linux, where the suite runs more than
+once, 2,191 on macOS and 2,035 on Windows. An independent final review approved the head
+without blocking findings and also ran the full suite on Linux: 2,241 tests passed. The review
+is recorded here, not on GitHub.
+
+CI and the production build for the merge commit itself had not finished when this was
+recorded; this evidence does not rely on them. Publication is tracked separately: a production
+release needs the approval of the owner and is not part of this evidence.

@@ -11,7 +11,7 @@ passed. The error starts with "resolve verification worktree".
 
 nib hides text that looks like an API key before it saves a tool call. Some folder names
 look like one, as described in
-[T104](../../test/tools-sandbox/T104_subagent_merge_with_redacted_paths.md). After a check
+[T104](../../done/tools-sandbox/T104_subagent_merge_with_redacted_paths.md). After a check
 passes, `src/agent/loop/verify.rs` reads the folder of the check from the saved tool call.
 The redacted path does not exist, so the check cannot be recorded.
 

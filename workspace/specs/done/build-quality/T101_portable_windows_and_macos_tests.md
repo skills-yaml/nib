@@ -1,8 +1,9 @@
 # T101: Portable Windows and macOS Tests
 
-State: test
+**Status:** Done.
+State: done
 Primary Feature: build-quality
-Status Rationale: Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to independently reviewed head 1025011 with an identical tree; hosted Linux/macOS CI passed on that head, and CI run 52196160798 passed on Linux, macOS and Windows for the same code; test-only change without a version impact; main delivery remains pending; T103, which fixes the Linux test failure of CI run 52208986079, is integrated at e12c14a, and the revision delivered to main needs its own passing run.
+Status Rationale: Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to independently reviewed head 1025011 with an identical tree; hosted Linux/macOS CI passed on that head, and CI run 52196160798 passed on Linux, macOS and Windows for the same code; test-only change without a version impact; verified main delivery bf76e8e via PR #85 on 2026-12-28, pinned to head e4670d9 with an identical tree, after CI run 52273584995 passed on Linux, macOS and Windows at that head; publication tracked separately.
 
 ## Problem and Outcome
 
@@ -44,9 +45,10 @@ macOS and Windows.
 - **AC-2: met.** `edits_and_rewind_work_when_git_converts_line_endings` passed on all platforms.
 - **AC-3: met.** The fixture test passed in 50 repeated local runs on Linux and in the hosted
   macOS run.
-- **AC-4: met for this revision.** The changes of this task are in test code only;
-  `task verify` on Linux and the hosted run passed, including Windows. The revision
-  delivered to `main` needs its own passing run.
+- **AC-4: met.** The changes of this task are in test code only;
+  `task verify` on Linux and the hosted run passed, including Windows. The
+  revision delivered to `main` passed in run
+  [52273584995](https://github.com/skills-yaml/nib/actions/runs/52273584995) on all three platforms.
 
 ## Affected Areas
 
@@ -92,6 +94,8 @@ Rationale: Test corrections record no new durable decision.
   on Linux, macOS and Windows, and `task verify` passed on Linux with 2,226 tests.
 - **2026-12-28:** PR [#92](https://github.com/skills-yaml/nib/pull/92) merged this task into `development` as
   `035377b6e99fddace235f33c3a7772ba23ff039a`. Moved to `test`. An independent review approved the later follow-up at `1025011`.
+- **2026-12-28:** PR [#85](https://github.com/skills-yaml/nib/pull/85) merged `development`
+  into `main` as `bf76e8e47abd3d44a093daaca9019b58a0e44376`. Moved to `done`.
 
 ## Integration Evidence
 
@@ -103,3 +107,23 @@ head `1025011f7792e761edc3a9781247b6ebbc9497af`. The merged tree is identical to
 Linux and macOS; `Windows Tests` does not run for pull requests into `development`. It
 passed in run [52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) of `3cf6037`, whose code and tests are identical; only spec files
 changed after it. Main delivery and publication are separate.
+
+## Main Merge Evidence
+
+Revision: bf76e8e47abd3d44a093daaca9019b58a0e44376
+Outcome: passed
+
+PR [#85](https://github.com/skills-yaml/nib/pull/85) merged `development` into shared `main` on
+2026-12-28T11:01:15Z, pinned to head `e4670d9499de5f195b2d9eea6dc41fc5022b3394`. The merged
+tree is identical to that head.
+
+Full CI run [52273584995](https://github.com/skills-yaml/nib/actions/runs/52273584995) passed
+on that head with no failed test: 4,843 test results on Linux, where the suite runs more than
+once, 2,191 on macOS and 2,035 on Windows. An independent final review approved the head
+without blocking findings and also ran the full suite on Linux: 2,241 tests passed. The review
+is recorded here, not on GitHub.
+
+CI and the production build for the merge commit itself had not finished when this was
+recorded; this evidence does not rely on them. This task changes tests only. Publication is
+tracked separately: a production release needs the approval of the owner and is not part of
+this evidence.

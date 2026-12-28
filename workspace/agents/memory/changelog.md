@@ -1164,3 +1164,16 @@ Content:
 
 Recorded in `decisions.md` how the subagent list treats a subagent that no running nib
 manages, and which lease files are kept. T106 is in `development`.
+
+## 2026-12-28 - Seven specifications moved to done on main delivery of 0.8.3
+
+- Type: milestone
+- Source: merge of development into main at bf76e8e via PR #85
+- Confidence: high
+- Review: independent final review of e4670d9 and full CI on Linux, macOS and Windows
+- Supersedes: none
+
+Content:
+
+Moved T094, T098, T099, T100, T101, T103 and T104 to `done`. Recorded in `facts.md` this
+delivery and that versions older than 0.8.0 drop a session's saved sandbox level.

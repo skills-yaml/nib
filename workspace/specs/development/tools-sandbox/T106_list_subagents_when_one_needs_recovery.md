@@ -38,7 +38,7 @@ stops with "running subagent owner lease is unlocked; artifacts were preserved".
   could start subagents there was not checked.
 
 The same error is in `main`. It is older than
-[T103](../../test/tools-sandbox/T103_reliable_subagent_cleanup_lease_removal.md), whose tests
+[T103](../../done/tools-sandbox/T103_reliable_subagent_cleanup_lease_removal.md), whose tests
 showed it.
 
 **Target outcome:** the list shows every subagent. One that needs recovery is marked, named

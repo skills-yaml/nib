@@ -1476,6 +1476,9 @@ the footer are those of the profile root, where runs work.
 Subagents use the configured sandbox level and permission mode, not the ones chosen
 for the session.
 
+If a version of nib older than 0.8.0 saves a session, the sandbox level chosen for that
+session is lost and the configured level applies again; choose it again with `/sandbox`.
+
 When the sandbox blocks a command (a read-only file system, or no network),
 nib asks whether to retry it outside the sandbox, showing the output line that
 matched. The retry runs the command, and any project scripts it starts, again on

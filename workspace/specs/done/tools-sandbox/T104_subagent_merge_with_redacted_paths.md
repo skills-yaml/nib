@@ -1,8 +1,9 @@
 # T104: Subagent Merges in Folders Whose Name Looks Like a Secret
 
-State: test
+**Status:** Done.
+State: done
 Primary Feature: tools-sandbox
-Status Rationale: Confirmed shared development merge e12c14ad7220f138d8a3ababd7ce7a80a198acf9 via PR #96 on 2026-12-28, pinned to head 6ee56c6 with an identical tree; independent security review at that head; hosted Linux/macOS CI passed on that head, and CI run 52230970954 passed on Linux, macOS and Windows for the same commit; member of patch 0.8.3 (nib-subagent-cleanup-lease), applied once; development publication of 0.8.3 verified at e12c14a; macOS Tests have not run at e12c14a, because GitHub had no free machine; main delivery remains pending, and the revision delivered to main needs its own passing run.
+Status Rationale: Confirmed shared development merge e12c14ad7220f138d8a3ababd7ce7a80a198acf9 via PR #96 on 2026-12-28, pinned to head 6ee56c6 with an identical tree; independent security review at that head; hosted Linux/macOS CI passed on that head, and CI run 52230970954 passed on Linux, macOS and Windows for the same commit; member of patch 0.8.3 (nib-subagent-cleanup-lease), applied once; development publication of 0.8.3 verified at e12c14a; verified main delivery bf76e8e via PR #85 on 2026-12-28, pinned to head e4670d9 with an identical tree, after CI run 52273584995 passed on Linux, macOS and Windows at that head; publication tracked separately.
 
 ## Problem and Outcome
 
@@ -70,8 +71,10 @@ Linux, macOS and Windows in hosted CI run [52230970954](https://github.com/skill
   The folder in which the command ran is passed to the check separately and is not saved.
 - **AC-5: met.** `the_real_terminal_folder_is_kept_apart_from_the_redacted_result`.
 - **AC-6: met.** The merge tests print the merge error; confirmed in the independent review.
-- **AC-7: met for this revision.** `task verify` on Linux and the hosted run passed,
-  including Windows. The revision delivered to `main` needs its own passing run.
+- **AC-7: met.** `task verify` on Linux and the hosted run passed,
+  including Windows. The
+  revision delivered to `main` passed in run
+  [52273584995](https://github.com/skills-yaml/nib/actions/runs/52273584995) on all three platforms.
 
 ## Test Evidence
 
@@ -151,6 +154,9 @@ Rationale: The rule that checks use the real folder, not the redacted one, is re
     not start.
   - The identical tree at `6ee56c6` passed on Linux, macOS and Windows in run 52230970954. The
     revision delivered to `main` still needs its own full pass.
+- **2026-12-28:** PR [#85](https://github.com/skills-yaml/nib/pull/85) merged `development`
+  into `main` as `bf76e8e47abd3d44a093daaca9019b58a0e44376`. Moved to `done`. AC-7 is met for
+  the delivered revision.
 
 ## Integration Evidence
 
@@ -161,3 +167,22 @@ PR [#96](https://github.com/skills-yaml/nib/pull/96) merged into shared `develop
 head `6ee56c6d95b5209122b04b0f2bad40542bf0eb77`. The merged tree is identical to that head. Pull request run [52239752152](https://github.com/skills-yaml/nib/actions/runs/52239752152) passed on
 Linux and macOS; `Windows Tests` does not run for pull requests into `development`. It
 passed in run [52230970954](https://github.com/skills-yaml/nib/actions/runs/52230970954) of the same commit. No second version bump was applied. Main delivery and publication are separate.
+
+## Main Merge Evidence
+
+Revision: bf76e8e47abd3d44a093daaca9019b58a0e44376
+Outcome: passed
+
+PR [#85](https://github.com/skills-yaml/nib/pull/85) merged `development` into shared `main` on
+2026-12-28T11:01:15Z, pinned to head `e4670d9499de5f195b2d9eea6dc41fc5022b3394`. The merged
+tree is identical to that head.
+
+Full CI run [52273584995](https://github.com/skills-yaml/nib/actions/runs/52273584995) passed
+on that head with no failed test: 4,843 test results on Linux, where the suite runs more than
+once, 2,191 on macOS and 2,035 on Windows. An independent final review approved the head
+without blocking findings and also ran the full suite on Linux: 2,241 tests passed. The review
+is recorded here, not on GitHub.
+
+CI and the production build for the merge commit itself had not finished when this was
+recorded; this evidence does not rely on them. Publication is tracked separately: a production
+release needs the approval of the owner and is not part of this evidence.
