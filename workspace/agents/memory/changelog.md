@@ -1178,3 +1178,16 @@ Content:
 
 Moved T094, T098, T099, T100, T101, T103 and T104 to `done`. Recorded in `facts.md` this
 delivery and that versions older than 0.8.0 drop a session's saved sandbox level.
+
+## 2026-12-28 - T120: completed replacement of state files
+
+- Type: decision
+- Source: T120
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` that a time limit or another check can stop the replacement of a state
+file only before the old file is moved.

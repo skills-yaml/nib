@@ -1161,3 +1161,20 @@ replaced while the folder is read can be missed, and its lease files can then be
 
 The MCP server sends, saves and prints an error only as fixed text or after redaction with the
 configured and profile secrets. If the profile cannot be loaded, it uses fixed text.
+
+## 2026-12-28 - T120: a check may stop a replacement only before the old file is moved
+
+- Type: decision
+- Source: T120
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none
+
+Content:
+
+The caller's check (time limit, lock or folder) can stop the replacement of a state file only
+while the old file is in place. After that the replacement finishes, or the old file is moved
+back, and neither step asks the check. The last check still reports the failure, so an error can
+mean "saved": the receipt says so, and callers read the file again instead of assuming that
+nothing changed. New code that moves a state file and accepts such a check follows this rule. The
+deletion of state files does not follow it yet.
