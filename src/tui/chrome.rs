@@ -622,23 +622,22 @@ pub(crate) fn empty_state_lines(welcome: &StartupWelcome, no_color: bool) -> Vec
             format!("     {}", welcome.working_directory),
             muted,
         )),
-    ]);
-    let hints = [
         Line::from(""),
-        Line::from(Span::styled("Session", title)),
-        Line::from(Span::styled("/new            new session", muted)),
-        Line::from(Span::styled(
+        Line::from(vec![Span::raw("  "), Span::styled("Session", title)]),
+    ]);
+    lines.extend(
+        [
+            "/new            new session",
             "/session        switch or resume a session",
-            muted,
-        )),
-        Line::from(Span::styled(
             "/worktree       work in a separate Git worktree",
-            muted,
-        )),
-        Line::from(Span::styled(
             "/land           merge or discard the worktree's work",
-            muted,
-        )),
+            "/mode           set session permission mode",
+            "/permissions    manage project permissions",
+            "/sandbox        set session sandbox level",
+        ]
+        .map(|hint| Line::from(vec![Span::raw("  "), Span::styled(hint, muted)])),
+    );
+    let hints = [
         Line::from(""),
         Line::from(Span::styled("Keys", title)),
         Line::from(Span::styled(
@@ -713,25 +712,36 @@ pub(crate) fn footer_line(
     band_hint: Option<&str>,
     selecting: bool,
 ) -> String {
-    if waiting == WaitingKind::Question {
-        return band_hint
-            .unwrap_or_else(|| waiting_keys(waiting))
-            .to_string();
+    let full_access = chrome.sandbox.starts_with("FULL ACCESS");
+    let refused = chrome.sandbox.starts_with("Sandbox refused");
+    let mut parts = Vec::new();
+    if full_access {
+        parts.push("FULL ACCESS");
     }
-    // Only a level the user chose (read-only, full-access) is shown next to
-    // the mode, so key hints fit narrow terminals; the default level and
-    // platform limits such as a missing bwrap are in /status, /permissions
-    // and nib doctor (T080 phase 6).
-    let mut hint = if chrome
-        .sandbox
-        .starts_with(crate::sandbox::SandboxLevel::WorkspaceWrite.as_str())
-    {
-        format!("mode {} · {}", chrome.approval, chrome.agent_mode)
-    } else {
+    if chrome.skip_permissions {
+        parts.push("Prompts skipped");
+    }
+    if refused {
+        parts.push(&chrome.sandbox);
+    }
+    if waiting == WaitingKind::Question {
+        parts.push(band_hint.unwrap_or_else(|| waiting_keys(waiting)));
+        return parts.join(" · ");
+    }
+    let show_sandbox = !full_access
+        && !refused
+        && (chrome.sandbox_explicit
+            || chrome.sandbox.contains("sandbox unavailable")
+            || !chrome
+                .sandbox
+                .starts_with(crate::sandbox::SandboxLevel::WorkspaceWrite.as_str()));
+    let mut hint = if show_sandbox {
         format!(
             "mode {} · {} · {}",
             chrome.approval, chrome.sandbox, chrome.agent_mode
         )
+    } else {
+        format!("mode {} · {}", chrome.approval, chrome.agent_mode)
     };
     if waiting != WaitingKind::None {
         hint = format!("{hint} · {}", waiting_keys(waiting));
@@ -766,7 +776,8 @@ pub(crate) fn footer_line(
     if let Some(others) = crate::session::presence::other_sessions_label(chrome.other_sessions) {
         hint = format!("{hint} · {others}");
     }
-    hint
+    parts.push(&hint);
+    parts.join(" · ")
 }
 
 pub(crate) fn spinner_glyph(tick: u128, no_color: bool) -> char {

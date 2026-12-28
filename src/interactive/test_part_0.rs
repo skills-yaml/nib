@@ -990,6 +990,116 @@ fn shared_parser_defines_the_complete_interactive_command_vocabulary() {
 }
 
 #[test]
+fn permission_commands_parse_modes_rules_and_sandbox_choices() {
+    for selection in [
+        "ask",
+        "accept-edits",
+        "auto",
+        "plan",
+        "policy",
+        "manual",
+        "smart",
+        "off",
+        "trust",
+        "untrust",
+        "ask Bash(git status:*)",
+        "allow read(src/**)",
+        "deny edit(.git/**)",
+        "remove read(src/**)",
+    ] {
+        assert_eq!(
+            parse_interactive_command(&format!("/permissions {selection}")).unwrap(),
+            Some(InteractiveCommand::Permissions {
+                selection: Some(selection.into())
+            }),
+        );
+    }
+    for selection in ["read-only", "workspace-write", "full-access", "default"] {
+        let command = parse_interactive_command(&format!("/sandbox {selection}"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            command,
+            InteractiveCommand::Sandbox {
+                selection: Some(selection.into())
+            }
+        );
+        assert_eq!(
+            command_effect_class(&command),
+            CommandEffectClass::RequiresIdle
+        );
+    }
+    let inspect = parse_interactive_command("/sandbox").unwrap().unwrap();
+    assert_eq!(inspect, InteractiveCommand::Sandbox { selection: None });
+    assert_eq!(
+        command_effect_class(&inspect),
+        CommandEffectClass::ReadOnlyInspection
+    );
+
+    for (name, arguments) in [
+        (
+            "permissions",
+            &[
+                "allow",
+                "deny",
+                "remove",
+                "manual extra",
+                "smart extra",
+                "off extra",
+                "accept-edits extra",
+                "auto extra",
+                "plan extra",
+                "policy extra",
+                "trust extra",
+                "untrust extra",
+                "default",
+            ][..],
+        ),
+        ("mode", &["manual", "ask extra"][..]),
+        (
+            "sandbox",
+            &["off", "danger-full-access", "read-only extra"][..],
+        ),
+    ] {
+        let usage = find_command_spec(name).unwrap().usage;
+        for arguments in arguments {
+            assert_eq!(
+                parse_interactive_command(&format!("/{name} {arguments}")),
+                Err(format!("usage: {usage}"))
+            );
+        }
+    }
+}
+
+#[test]
+fn permissions_help_and_completions_advertise_canonical_modes_and_rules() {
+    let spec = find_command_spec("permissions").unwrap();
+    let help = interactive_help();
+    assert!(help.contains("/permissions [ask|accept-edits|auto|plan|policy|trust|untrust|allow <rule>|ask <rule>|deny <rule>|remove <rule>]"));
+    assert!(help.contains("/sandbox [read-only|workspace-write|full-access|default]"));
+    let completions = interactive_completions("/permissions ");
+    assert_eq!(
+        completions
+            .iter()
+            .map(|item| item.insertion.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "/permissions ask",
+            "/permissions accept-edits",
+            "/permissions auto",
+            "/permissions plan",
+            "/permissions policy",
+            "/permissions trust",
+            "/permissions untrust",
+            "/permissions allow ",
+            "/permissions deny ",
+            "/permissions remove "
+        ],
+    );
+    assert!(completions.iter().all(|item| item.usage == spec.usage));
+}
+
+#[test]
 fn completion_is_bounded_case_insensitive_and_uses_registry_metadata() {
     let root = interactive_completions("/");
     assert!(root.len() <= 32);

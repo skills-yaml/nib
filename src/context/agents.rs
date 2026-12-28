@@ -99,7 +99,7 @@ impl InstructionResolver {
         }
         Ok(Self {
             repository_root,
-            home: std::env::var_os("HOME").map(PathBuf::from),
+            home: crate::paths::NibPaths::home_dir(),
             cache: HashMap::new(),
             physical_reads: 0,
         })
@@ -134,7 +134,9 @@ impl InstructionResolver {
         let mut selected = BTreeMap::<PathBuf, String>::new();
         if let Some(home) = self.home.clone() {
             let global = home.join("AGENTS.md");
-            if !global.starts_with(&self.repository_root) {
+            // The home folder may be a link into the repository.
+            let resolved = home.canonicalize().unwrap_or(home);
+            if !resolved.starts_with(&self.repository_root) {
                 self.select_existing(&global, "global".to_string(), &mut selected)?;
             }
         }
@@ -657,7 +659,70 @@ pub fn load_agents_md(project_path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serial_test::serial;
     use tempfile::tempdir;
+
+    #[test]
+    #[serial]
+    fn global_instructions_use_the_user_folder_without_home() {
+        let user_folder = tempdir().expect("user folder");
+        let project = tempdir().expect("project");
+        fs::write(user_folder.path().join("AGENTS.md"), "user folder rule").expect("global");
+        let names = ["HOME", "USERPROFILE"];
+        let previous = names.map(std::env::var_os);
+        std::env::remove_var("HOME");
+        std::env::set_var("USERPROFILE", user_folder.path());
+
+        let resolver = InstructionResolver::new(project.path());
+
+        for (name, value) in names.into_iter().zip(previous) {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+        let resolved = resolver
+            .expect("resolver")
+            .resolve_for_scopes([project.path()])
+            .expect("resolution");
+        assert!(resolved.render().contains("user folder rule"));
+    }
+
+    /// A project in the home folder reads its `AGENTS.md` once, as the
+    /// repository's, however the home folder is spelled.
+    fn assert_home_project_rule_applies_once(project: &Path, home: &Path) {
+        fs::write(project.join("AGENTS.md"), "home project rule").expect("rule");
+        let mut resolver = InstructionResolver::new(project).expect("resolver");
+        resolver.home = Some(home.to_path_buf());
+
+        let resolved = resolver
+            .resolve_for_scopes([project])
+            .expect("resolution")
+            .render();
+
+        assert_eq!(
+            resolved.matches("home project rule").count(),
+            1,
+            "{resolved}"
+        );
+    }
+
+    #[test]
+    fn a_project_in_the_home_folder_reads_its_instructions_once() {
+        let home = tempdir().expect("home");
+        assert_home_project_rule_applies_once(home.path(), home.path());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_in_a_linked_home_folder_reads_its_instructions_once() {
+        let folder = tempdir().expect("folder");
+        let home = folder.path().join("home");
+        fs::create_dir(&home).expect("home");
+        let link = folder.path().join("link");
+        std::os::unix::fs::symlink(&home, &link).expect("link");
+        assert_home_project_rule_applies_once(&home, &link);
+    }
 
     #[test]
     fn resolves_root_nested_and_local_precedence_then_refreshes() {

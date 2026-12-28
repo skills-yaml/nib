@@ -1009,3 +1009,111 @@ selected claude-opus-5; a later canary uses the independently configured default
 The proposed USD 2 combined ceiling is not spending approval. Protected configuration,
 account hard caps and explicit user spending authority remain prerequisites. This
 qualification-only slice changes no shipped adapter and establishes no live pass.
+
+## 2026-12-27 - T094: startup permission flags and session sandbox
+
+- Type: decision
+- Source: T094
+- Confidence: high
+- Review: independent exact-candidate review before delivery
+- Supersedes: only the `nib run`-only scope of `--permission-mode` and `--sandbox` in 2026-10-15 - T080 phase 6
+
+Content:
+
+`nib`, `nib chat`, `nib tui` and `nib run` share `--permission-mode`, `--sandbox`
+and `--dangerously-skip-permissions` (which means `auto` and conflicts with
+`--permission-mode`). Defaults stay `ask` and `workspace-write`. Interactive
+flags are saved on the session; `nib run` flags apply to that run only.
+Sandbox precedence is flag, then `Session.sandbox`, then configuration.
+Interactive and saved `full-access` require project trust; `nib run --sandbox
+full-access` is an explicit per-run choice and does not. Project pins refuse
+every `--sandbox full-access` and `/sandbox full-access` request, and hold a
+saved or configured `full-access` at `workspace-write`. Deny rules win over
+`auto`. Forks drop `auto` and `full-access`.
+`/permissions <mode>` saves the project's default mode; `/mode` and `/sandbox`
+change the session. `/permissions smart` means `accept-edits`, but an existing
+`approvals.mode = "smart"` still behaves like `ask`.
+
+## 2026-12-27 - T098: displayed posture follows the profile root
+
+- Type: decision
+- Source: T098
+- Confidence: high
+- Review: independent exact-candidate review before delivery
+- Supersedes: none; clarifies 2026-12-27 - T094
+
+Content:
+
+Displayed permission posture describes the folder the run works in, which is the
+profile root. `/sandbox full-access` and the interactive startup flag need both the
+launch folder and the profile root to be trusted and unpinned. A saved or configured
+`full-access` is held by the pins of the profile root. Plain mode prints the posture
+after every session change. `/new` and `/clear` start from configured defaults, and
+subagents do not inherit the session's mode or sandbox.
+
+## 2026-12-27 - T099: an interrupted state move finishes first
+
+- Type: decision
+- Source: T099
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none; clarifies the T082 state migration
+
+Content:
+
+An unfinished state move finishes before anything else uses the state, and only
+the roots with an unfinished move resume early. If it cannot finish, loading the
+profiles fails with the reason; nib never runs on partly moved state. In a folder
+nib no longer runs in, leases and process records count only while their process
+lives. A destination gives way only when it holds nothing but folders, zero-length
+files, nib's own maintenance schedule and audit, or an unchanged copy of the older
+project memory; it is kept in `replaced-<time>`. Two copies with user content are
+never merged; `nib doctor` names them and the steps. The "state moved" marker is
+written first. On Windows a new move waits while its entries are open elsewhere,
+and an unfinished one asks the user to close them. Project memory from before
+profiles is copied only by the first profile migration of a folder, from `.nib` or
+from its moved place in the state directory. It never replaces memory a profile has.
+
+## 2026-12-27 - T100: one home folder lookup
+
+- Type: decision
+- Source: T100
+- Confidence: high
+- Review: independent exact-candidate review before delivery
+- Supersedes: none
+
+Content:
+
+User-level lookups use `NibPaths::home_dir`: `HOME`, then `USERPROFILE`, ignoring
+empty values.
+
+## 2026-12-28 - T103: cleanup leases are removed under the store lock
+
+- Type: decision
+- Source: T103
+- Confidence: high
+- Review: independent review of locking and data integrity before delivery
+- Supersedes: none
+
+Content:
+
+A managed process's cleanup lease is removed only while the store lock is held, because
+readers of the scope folder open every lease they find. Code that already holds that lock
+must not call the release functions. Once a scope is saved as complete, no cleanup error
+may discard the finished output; a lease that is left is removed when the scope is retired,
+only if nobody holds its file lock and it belongs to the same run.
+
+## 2026-12-28 - T104: redacted output is for saving and showing only
+
+- Type: decision
+- Source: T104
+- Confidence: high
+- Review: independent review of the merge check before delivery
+- Supersedes: none
+
+Content:
+
+The `cwd` in a tool result is redacted: it can name a folder that does not exist, and two
+different folders can look the same. A check that needs the real folder takes it from
+`ToolExecutor::last_terminal_cwd`, which belongs to the latest call only and is never saved
+or shown. Without a real folder, the merge of a subagent's work is refused.

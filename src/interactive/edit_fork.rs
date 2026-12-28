@@ -1,4 +1,5 @@
 //! Fork a transcript before its latest user request without copying execution authority.
+use crate::sandbox::SandboxLevel;
 use crate::session::SessionStore;
 
 pub(crate) fn fork_before_last_user(
@@ -35,6 +36,10 @@ pub(crate) fn fork_before_last_user(
             session.active_skills = source.active_skills.clone();
             session.display_name = source.display_name.clone();
             session.permission_mode = source.permission_mode.clone().filter(|m| m != "auto");
+            session.sandbox = source
+                .sandbox
+                .clone()
+                .filter(|level| SandboxLevel::parse(level) != Some(SandboxLevel::FullAccess));
             // A fork of a worktree session gets its own worktree.
             session.workspace = source.workspace.clone();
             session.forked_from = Some(source.id.clone());
@@ -93,6 +98,25 @@ mod tests {
         );
         assert!(fork.permission_mode.is_none() && fork.summary.is_none());
         assert_eq!(store.load_result(&session.id).unwrap().unwrap(), before);
+        for (saved, inherited) in [
+            ("full-access", None),
+            ("full_access", None),
+            ("danger-full-access", None),
+            ("read-only", Some("read-only")),
+        ] {
+            store
+                .update_session(&session.id, |s| {
+                    s.sandbox = Some(saved.into());
+                    Ok(())
+                })
+                .unwrap();
+            let (id, _) = fork_before_last_user(&store, &session.id).unwrap();
+            assert_eq!(store.load(&id).unwrap().sandbox.as_deref(), inherited);
+            assert_eq!(
+                store.load(&session.id).unwrap().sandbox.as_deref(),
+                Some(saved)
+            );
+        }
         let _lease = store.try_acquire_run_lease(&session.id).unwrap();
         assert!(fork_before_last_user(&store, &session.id).is_err());
     }

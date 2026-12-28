@@ -152,6 +152,7 @@ pub(crate) async fn merge_verified_subagent_worktree(
     args: &Value,
     project_root: &Path,
     evidence: VerificationEvidence,
+    terminal_cwd: Option<&Path>,
     cancellation: Option<&crate::agent::CancellationSignal>,
 ) -> Result<Value, String> {
     let project_root = canonical_project_root(project_root)?;
@@ -215,6 +216,7 @@ pub(crate) async fn merge_verified_subagent_worktree(
         validate_verification_evidence(
             verification_command,
             &evidence,
+            terminal_cwd,
             &verification_root,
             verification_root == project_root,
         )?;
@@ -273,6 +275,7 @@ pub(crate) async fn merge_verified_subagent_worktree(
     validate_verification_evidence(
         verification_command,
         &evidence,
+        terminal_cwd,
         &record.worktree_path,
         false,
     )?;

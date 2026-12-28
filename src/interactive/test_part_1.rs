@@ -317,8 +317,8 @@ fn permissions_use_instruction_tightening_and_invalid_directives_fail_closed() {
     )
     .expect("instruction boundary");
 
-    let tightened = format_permissions(project.path()).expect("tightened posture");
-    assert!(tightened.contains("Configured approval preset: manual"));
+    let tightened = format_permissions(project.path(), None).expect("tightened posture");
+    assert!(tightened.contains("Configured approval preset: ask"));
     assert!(tightened.contains("provider: bwrap"));
     assert!(tightened.contains("network: disabled"));
     assert!(tightened.contains("tightened by project instructions"));
@@ -329,33 +329,314 @@ fn permissions_use_instruction_tightening_and_invalid_directives_fail_closed() {
         "nib-boundary: disable-network\nnib-workspace: worktree\n",
     )
     .expect("instruction worktree requirement");
-    let isolated = format_permissions(project.path()).expect("worktree posture");
+    let isolated = format_permissions(project.path(), None).expect("worktree posture");
     assert!(isolated.contains("managed-owned-worktree gate: required"));
 
     std::fs::write(project.path().join("AGENTS.md"), "nib-boundary: profile\n")
         .expect("invalid instruction boundary");
-    let failed_closed = format_permissions(project.path()).expect("fail-closed posture");
+    let failed_closed = format_permissions(project.path(), None).expect("fail-closed posture");
     assert!(failed_closed.contains("provider: bwrap"));
     assert!(failed_closed.contains("network: disabled"));
     assert!(failed_closed.contains("INVALID project directive"));
     assert!(failed_closed.contains("FAILS CLOSED"));
 }
 
-#[test]
-fn permission_selection_recomputes_posture_and_warns_in_text_when_off() {
-    let project = tempdir().expect("project");
-    let mut config = NibConfig::default();
-    config
-        .llm
-        .add_or_update_provider("mock".to_string(), "mock-model".to_string(), None);
-    save_nib_config_full(project.path(), &mut config).expect("config");
+fn permission_command_output(
+    command: &str,
+    project: &Path,
+    store: &SessionStore,
+    id: &str,
+) -> Result<String, String> {
+    let command = parse_interactive_command(command)?.expect("slash command");
+    let InteractiveEffect::Output(output) =
+        execute_interactive_command(command, project, store, id)?
+    else {
+        panic!("expected command output")
+    };
+    Ok(output)
+}
 
-    let output = set_approval_mode(project.path(), "off").expect("select off");
-    assert!(output.contains("Configured approval preset set to 'off'"));
-    assert!(output.contains("Configured approval preset: off"));
-    assert!(output.contains("approval behavior: off"));
-    assert!(output.contains("WARNING: BROADER/OFF"));
-    assert!(output.contains("never overrides them"));
+#[test]
+fn project_permission_modes_are_canonical_and_session_overrides_take_precedence() {
+    let _home = crate::paths::TestNibHome::isolated();
+    let project = tempdir().expect("project");
+    let root = project.path();
+    let store = SessionStore::for_project(root).unwrap();
+    let session = store.try_create_session().unwrap();
+    let run =
+        |command: &str| permission_command_output(command, root, &store, &session.id).unwrap();
+
+    for (input, canonical) in [
+        ("ask", "ask"),
+        ("accept-edits", "accept-edits"),
+        ("auto", "auto"),
+        ("plan", "plan"),
+        ("policy", "policy"),
+        ("manual", "ask"),
+        ("smart", "accept-edits"),
+        ("off", "auto"),
+    ] {
+        let output = run(&format!("/permissions {input}"));
+        assert!(output.contains(&format!("Configured approval preset set to '{canonical}'")));
+        assert!(output.contains(&format!("Configured approval preset: {canonical}")));
+        assert_eq!(
+            crate::config::load_project_settings(root)
+                .unwrap()
+                .approvals
+                .mode
+                .as_deref(),
+            Some(canonical)
+        );
+        assert!(store.load(&session.id).unwrap().permission_mode.is_none());
+    }
+    assert!(run("/permissions").contains("WARNING: Approval prompts skipped"));
+    run("/mode plan");
+    let output = run("/permissions auto");
+    assert!(output.contains("Configured approval preset: auto"));
+    assert!(output.contains("approval behavior: plan"));
+    assert!(!output.contains("Approval prompts skipped"));
+    assert!(run("/status").contains("effective plan/"));
+
+    let rule = "read(src/**)";
+    assert!(run(&format!("/permissions ask {rule}")).contains("Added project ask rule"));
+    let rules = crate::tools::permission_rules::RuleSet::load(root).rules;
+    assert_eq!(rules.len(), 1);
+    assert_eq!(
+        rules[0].effect,
+        crate::tools::permission_rules::RuleEffect::Ask
+    );
+    assert_eq!(rules[0].text, rule);
+    assert_eq!(
+        crate::config::load_project_settings(root)
+            .unwrap()
+            .approvals
+            .mode
+            .as_deref(),
+        Some("auto")
+    );
+    assert_eq!(
+        store.load(&session.id).unwrap().permission_mode.as_deref(),
+        Some("plan")
+    );
+    assert!(run("/mode default").contains("auto (configured default)"));
+    assert!(run("/status").contains("effective auto/"));
+}
+
+#[test]
+fn sandbox_changes_are_session_local_and_require_idle_trust_and_an_unpinned_boundary() {
+    let _home = crate::paths::TestNibHome::isolated();
+    let project = tempdir().unwrap();
+    let root = project.path();
+    let mut config = NibConfig::default();
+    config.execution.sandbox = "read-only".to_string();
+    config
+        .execution
+        .boundary_profiles
+        .insert("locked".to_string(), config.execution.boundaries.clone());
+    save_nib_config_full(root, &mut config).unwrap();
+    let store = SessionStore::for_project(root).unwrap();
+    let session = store.try_create_session().unwrap();
+    let run = |command: &str| permission_command_output(command, root, &store, &session.id);
+    let saved = || store.load(&session.id).unwrap();
+
+    let initial = run("/sandbox").unwrap();
+    assert!(initial.contains("read-only") && initial.contains("configured default"));
+    assert!(initial.contains("Project trust: untrusted"));
+    assert!(initial.contains("Sandbox boundary pin: none"));
+    assert_eq!(saved(), session, "inspection must be read-only");
+    let selected = run("/sandbox workspace-write").unwrap();
+    assert!(selected.contains("workspace-write") && selected.contains("this session"));
+    assert_eq!(saved().sandbox.as_deref(), Some("workspace-write"));
+
+    let lease = store.try_acquire_run_lease(&session.id).unwrap();
+    assert!(run("/sandbox").is_ok());
+    assert!(run("/sandbox read-only")
+        .unwrap_err()
+        .contains("active agent run"));
+    drop(lease);
+    let restricted = saved();
+    assert!(run("/sandbox full-access")
+        .unwrap_err()
+        .contains("trusted project"));
+    assert_eq!(saved(), restricted);
+
+    run("/permissions trust").unwrap();
+    for directive in [
+        "nib-sandbox: require-bwrap",
+        "nib-boundary: disable-network",
+        "nib-boundary: profile locked",
+    ] {
+        std::fs::write(root.join("AGENTS.md"), directive).unwrap();
+        let inspection = run("/sandbox").unwrap();
+        assert!(
+            inspection.contains("Sandbox boundary pin: project instructions tighten the sandbox"),
+            "{inspection}"
+        );
+        assert!(run("/sandbox full-access")
+            .unwrap_err()
+            .contains("project instructions tighten the sandbox"));
+        assert_eq!(saved(), restricted);
+    }
+    std::fs::remove_file(root.join("AGENTS.md")).unwrap();
+    assert!(run("/sandbox full-access").unwrap().contains("FULL ACCESS"));
+    assert_eq!(saved().sandbox.as_deref(), Some("full-access"));
+    let warning = "WARNING: Commands run on this machine without a sandbox";
+    for command in ["/status", "/permissions"] {
+        let output = run(command).unwrap();
+        assert!(output.contains("approval behavior: ask"), "{output}");
+        assert!(output.contains("FULL ACCESS"), "{output}");
+        assert!(output.contains(warning), "{output}");
+    }
+    assert!(run("/sandbox default")
+        .unwrap()
+        .contains("configured default"));
+    assert!(saved().sandbox.is_none());
+    for command in ["/status", "/permissions"] {
+        let output = run(command).unwrap();
+        assert!(!output.contains(warning), "{output}");
+    }
+}
+
+#[test]
+fn status_and_sandbox_use_the_profile_root() {
+    use crate::tools::permission_rules::set_project_trust;
+
+    let _home = crate::paths::TestNibHome::isolated();
+    let project = tempdir().unwrap();
+    let root = project.path();
+    let nested = root.join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    let mut config = NibConfig::default();
+    config.profiles.active.push(crate::config::ProfileConfig {
+        id: "default".into(),
+        root: "nested".into(),
+        ..Default::default()
+    });
+    save_nib_config_full(root, &mut config).unwrap();
+    let store = SessionStore::for_project(root).unwrap();
+    let session = store.try_create_session().unwrap();
+    let run = |command: &str| permission_command_output(command, root, &store, &session.id);
+    let footer = || {
+        let saved = store.load(&session.id).unwrap();
+        format_tui_interaction_chrome(root, Some(&saved), &session.id)
+            .unwrap()
+            .sandbox
+    };
+    set_project_trust(root, true).unwrap();
+    set_project_trust(&nested, true).unwrap();
+    run("/sandbox full-access").unwrap();
+
+    // A pin in the launch folder does not hold a run in the profile root, but
+    // it still refuses a new request.
+    let pin = "nib-sandbox: require-bwrap\n";
+    std::fs::write(root.join("AGENTS.md"), pin).unwrap();
+    for command in ["/status", "/permissions", "/sandbox"] {
+        let output = run(command).unwrap();
+        assert!(output.contains("FULL ACCESS"), "{command}: {output}");
+    }
+    assert!(footer().contains("FULL ACCESS"));
+    assert!(run("/sandbox full-access")
+        .unwrap_err()
+        .contains("project instructions tighten the sandbox"));
+
+    std::fs::remove_file(root.join("AGENTS.md")).unwrap();
+    std::fs::write(nested.join("AGENTS.md"), pin).unwrap();
+    for command in ["/status", "/permissions", "/sandbox"] {
+        let output = run(command).unwrap();
+        assert!(!output.contains("FULL ACCESS"), "{command}: {output}");
+    }
+    assert!(!footer().contains("FULL ACCESS"));
+    assert!(run("/sandbox full-access")
+        .unwrap_err()
+        .contains("project instructions tighten the sandbox"));
+
+    std::fs::remove_file(nested.join("AGENTS.md")).unwrap();
+    set_project_trust(&nested, false).unwrap();
+    assert!(run("/sandbox")
+        .unwrap()
+        .contains("Project trust: untrusted"));
+    assert!(run("/status").unwrap().contains("requires project trust"));
+    assert!(run("/sandbox full-access")
+        .unwrap_err()
+        .contains("requires a trusted project"));
+
+    set_project_trust(&nested, true).unwrap();
+    assert!(run("/sandbox full-access").unwrap().contains("FULL ACCESS"));
+    std::fs::remove_dir_all(&nested).unwrap();
+    assert!(run("/status")
+        .unwrap()
+        .contains("Sandbox refused: the profile configuration is invalid"));
+    assert!(footer().starts_with("Sandbox refused"));
+    assert!(run("/sandbox full-access").is_err());
+}
+
+#[test]
+fn sandbox_default_recovers_invalid_saved_levels_and_revoked_trust() {
+    let _home = crate::paths::TestNibHome::isolated();
+    let project = tempdir().unwrap();
+    let root = project.path();
+    let store = SessionStore::for_project(root).unwrap();
+    let session = store.try_create_session().unwrap();
+    let run =
+        |command: &str| permission_command_output(command, root, &store, &session.id).unwrap();
+    run("/permissions trust");
+    run("/sandbox full-access");
+    run("/permissions untrust");
+    for (level, error) in [
+        ("full-access", "requires project trust"),
+        ("invalid", "invalid saved level"),
+    ] {
+        store
+            .update_session(&session.id, |session| {
+                session.sandbox = Some(level.to_string());
+                Ok(())
+            })
+            .unwrap();
+        for command in ["/sandbox", "/status", "/permissions"] {
+            let output = run(command);
+            assert!(
+                output.contains(error) && output.contains("/sandbox default"),
+                "{output}"
+            );
+        }
+        let saved = store.load(&session.id).unwrap();
+        let chrome = format_tui_interaction_chrome(root, Some(&saved), &session.id).unwrap();
+        assert!(chrome.sandbox.contains("/sandbox default"));
+        assert_eq!(saved.sandbox.as_deref(), Some(level));
+        run("/sandbox default");
+        assert!(store.load(&session.id).unwrap().sandbox.is_none());
+    }
+}
+
+#[test]
+fn fork_copies_restricted_sandboxes_and_drops_every_full_access_spelling() {
+    let project = tempdir().unwrap();
+    let store = SessionStore::for_project(project.path()).unwrap();
+    let session = store.try_create_session().unwrap();
+    for (saved, expected) in [
+        ("read-only", Some("read-only")),
+        ("workspace-write", Some("workspace-write")),
+        ("full-access", None),
+        ("full_access", None),
+        ("danger-full-access", None),
+    ] {
+        store
+            .update_session(&session.id, |session| {
+                session.sandbox = Some(saved.to_string());
+                Ok(())
+            })
+            .unwrap();
+        let (fork, _) = fork_session(&store, &session.id).unwrap();
+        assert_eq!(
+            store.load(&fork).unwrap().sandbox.as_deref(),
+            expected,
+            "{saved}"
+        );
+        assert_eq!(
+            store.load(&session.id).unwrap().sandbox.as_deref(),
+            Some(saved)
+        );
+    }
 }
 
 #[test]
@@ -408,7 +689,7 @@ fn status_reports_resolved_transport_bounded_context_and_control_safe_values() {
     assert!(output.contains("transport local"), "{output}");
     assert!(output.contains("context ~"), "{output}");
     assert!(output.contains("/32"), "{output}");
-    assert!(output.contains("Configured approval preset: manual"));
+    assert!(output.contains("Configured approval preset: ask"));
     assert!(output.contains("platform sandbox:"));
     assert!(output.contains("Verification: none"));
     assert!(!output.contains('\u{1b}'));
@@ -2194,4 +2475,24 @@ fn configured_accept_edits_is_shown_in_the_chrome() {
         shown.contains("accept-edits (configured default)"),
         "{shown}"
     );
+}
+
+#[test]
+#[serial_test::serial]
+fn folder_label_ignores_an_empty_home() {
+    let user_folder = tempdir().expect("user folder");
+    let names = ["HOME", "USERPROFILE"];
+    let previous = names.map(std::env::var_os);
+    std::env::set_var("HOME", "");
+    std::env::set_var("USERPROFILE", user_folder.path());
+
+    let label = folder_label(&user_folder.path().join("x"));
+
+    for (name, value) in names.into_iter().zip(previous) {
+        match value {
+            Some(value) => std::env::set_var(name, value),
+            None => std::env::remove_var(name),
+        }
+    }
+    assert_eq!(label, "~/x");
 }

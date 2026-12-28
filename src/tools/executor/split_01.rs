@@ -114,6 +114,7 @@ impl ToolExecutor {
             defer_background_start: false,
             terminal_output_callback: None,
             cancellation: None,
+            last_terminal_cwd: None,
         }
     }
 
@@ -143,7 +144,7 @@ impl ToolExecutor {
             || leveled.boundaries.network == "enabled";
         EffectiveExecutionPosture {
             configured_approval_preset: approvals_config.mode.clone(),
-            effective_approval_mode: approval_mode_label(approval_mode),
+            effective_approval_mode: permission_mode_label(approval_mode),
             provider: leveled.provider,
             profile: leveled.default_profile,
             network: leveled.boundaries.network,
@@ -488,6 +489,7 @@ impl ToolExecutor {
         has_authoritative_session: bool,
         question_outcome_admitted: bool,
     ) -> ToolResult {
+        self.last_terminal_cwd = None;
         let start = Instant::now();
         let effective_session = session_id.or(call.session_id.as_deref());
         if let Some(session_id) = effective_session {
@@ -1026,6 +1028,14 @@ impl ToolExecutor {
             }
             output
         });
+        // Taken before the output is redacted.
+        let terminal_cwd = outcome
+            .as_ref()
+            .ok()
+            .filter(|_| call.tool_name == "run_terminal")
+            .and_then(|output| output.get("cwd"))
+            .and_then(Value::as_str)
+            .map(PathBuf::from);
         let mut prepared_task = PreparedTaskGuard::from_output(
             background_terminal || call.tool_name == "schedule",
             outcome.as_ref().ok(),
@@ -1116,6 +1126,8 @@ impl ToolExecutor {
                 });
             }
         }
+        // After the hooks, which run terminal commands of their own.
+        self.last_terminal_cwd = terminal_cwd;
         result.duration_seconds = start.elapsed().as_secs_f64();
         self.sanitize_tool_result(&mut result);
         let record_succeeded = if let Err(error) = self.record(
@@ -1231,6 +1243,7 @@ impl ToolExecutor {
             false,
         ))
         .await;
+        let terminal_cwd = verifier.last_terminal_cwd.take();
         let evidence = crate::tools::delegation::VerificationEvidence {
             tool_name: "run_terminal".to_string(),
             command: self.redact_text(command),
@@ -1252,6 +1265,7 @@ impl ToolExecutor {
             arguments,
             project_root,
             evidence,
+            terminal_cwd.as_deref(),
             self.cancellation.as_ref(),
         )
         .await

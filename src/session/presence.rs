@@ -198,7 +198,9 @@ pub(crate) fn any_live_in(dir: &Path) -> bool {
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Heartbeat>(&bytes).ok())
             .is_some_and(|heartbeat| {
-                now.saturating_sub(heartbeat.updated_at) < PRESENCE_TIMEOUT.as_secs()
+                // A clock set back leaves heartbeats from the future; a live
+                // session corrects its own at the next beat.
+                now.abs_diff(heartbeat.updated_at) < PRESENCE_TIMEOUT.as_secs()
             })
     })
 }

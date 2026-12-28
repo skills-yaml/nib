@@ -1129,6 +1129,108 @@ fn terminal_scope_retirement_retries_after_merge_status_advances() {
         .exists());
 }
 
+/// Without its cleanup lease nothing proves that the subagent's processes have
+/// ended, so nib reports that and keeps the scope.
+#[test]
+fn an_unfinished_subagent_without_its_cleanup_lease_needs_recovery() {
+    use crate::sandbox::process::{
+        ProcessIdentity, ProcessScopeBackend, ProcessScopeStatus, ProcessScopeStore,
+    };
+    for cleanup_began in [false, true] {
+        let case = format!("cleanup began: {cleanup_began}");
+        let root = tempfile::tempdir().expect("root");
+        let id = "sub-missing-lease";
+        let owner_lease = SubagentOwnerLease::create(root.path()).expect("owner lease");
+        let generation = owner_lease.execution_generation;
+        let mut record = record_fixture(root.path(), id, "running");
+        attach_execution_ownership(&mut record, &owner_lease);
+        write_subagent_record(root.path(), &record).expect("running record");
+        // The owner and the supervisor have ended.
+        drop(owner_lease);
+        let mut ended = ProcessIdentity::current().expect("identity");
+        ended.start_marker.push('0');
+        let store = ProcessScopeStore::open(root.path()).expect("scope store");
+        let mut scope = store
+            .prepare(
+                id,
+                "subagent",
+                generation,
+                ended.clone(),
+                ProcessScopeBackend::LinuxPidNamespace,
+            )
+            .expect("prepared scope");
+        let lease_id = scope.cleanup_lease_id.clone();
+        scope = store
+            .mark_running(id, generation, &lease_id, ended.clone(), ended)
+            .expect("running scope");
+        if cleanup_began {
+            scope = store
+                .begin_cleanup(id, generation, &lease_id, "fixture")
+                .expect("cleanup begins");
+        }
+        let found = format!("status {:?}, and lease state Missing", scope.status);
+
+        // The second read starts from the state that the first one saved.
+        for round in 0..2 {
+            let shown = json!(get_subagent_record(root.path(), id).expect("get"));
+            assert_eq!(shown["status"], "running", "{case}: {shown}");
+            assert_eq!(
+                shown["result"]["outcome"], "recovery_required",
+                "{case}: {shown}"
+            );
+
+            let saved = get_subagent_record_unreconciled(root.path(), id).expect("saved record");
+            assert_eq!(saved.status, "running", "{case}");
+            let result = saved.result.expect("recovery evidence");
+            assert_eq!(result["cleanup_verified"], false, "{case}: {result}");
+            // The first read changes the scope's status, so the second one
+            // reports a different status in its reason.
+            if round == 0 {
+                let error = result["error"].as_str().expect("reason");
+                assert!(error.contains(&found), "{case}: {error}");
+            }
+            let kept = store.load(id).expect("the scope is kept");
+            assert_eq!(kept.status, ProcessScopeStatus::RecoveryRequired, "{case}");
+            assert!(kept.cleanup_proof.is_none() && kept.launch_abort_proof.is_none());
+        }
+    }
+}
+
+/// The supervisor saved the result but could not remove its cleanup lease.
+#[test]
+fn a_finished_subagent_with_a_leftover_lease_can_be_read_and_listed() {
+    for listed_first in [false, true] {
+        let root = tempfile::tempdir().expect("root");
+        let id = "sub-leftover-lease";
+        let (proof, cleanup_lease) =
+            install_completed_process_scope_with_live_lease(root.path(), id, 7006);
+        drop(cleanup_lease);
+        let owner_lease = uuid::Uuid::new_v4().to_string();
+        let mut record = terminal_record_fixture(root.path(), id, 7006, &owner_lease, &proof);
+        record.result.as_mut().expect("result")["last_message"] = json!("the summary");
+        write_subagent_record(root.path(), &record).expect("terminal record");
+
+        for list in [listed_first, !listed_first] {
+            let shown = if list {
+                json!(list_subagents(root.path()).expect("list"))
+            } else {
+                json!(get_subagent_record(root.path(), id).expect("get"))
+            };
+            let shown = shown.to_string();
+            assert!(shown.contains("completed"), "{shown}");
+            assert!(list || shown.contains("the summary"), "{shown}");
+        }
+        assert_eq!(
+            std::fs::read_dir(
+                crate::paths::NibPaths::project_state(root.path()).join("process-scopes")
+            )
+            .expect("scopes")
+            .count(),
+            0
+        );
+    }
+}
+
 #[test]
 fn terminal_scope_retirement_authority_survives_every_supported_status_shape() {
     let root = tempfile::tempdir().expect("root");

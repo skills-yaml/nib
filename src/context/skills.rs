@@ -203,8 +203,7 @@ fn default_skill_roots(project_path: &Path) -> Vec<PathBuf> {
         roots.push(path.clone());
     }
 
-    if let Ok(home) = std::env::var("HOME") {
-        let home = PathBuf::from(home);
+    if let Some(home) = crate::paths::NibPaths::home_dir() {
         if configured_global.is_none() {
             roots.push(home.join(".config").join("nib").join("skills"));
         }

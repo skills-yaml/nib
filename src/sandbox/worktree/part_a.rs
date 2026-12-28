@@ -44,7 +44,7 @@ fn durable_reservation_canonicalizes_a_dos_short_project_root() {
             .intent
             .revision
             .path
-            .starts_with(&record.project_root),
+            .starts_with(crate::paths::NibPaths::project_state(&canonical_root)),
         "durable ownership path retained the DOS short root"
     );
     validate_durable_ownership_record(&record, &short_root, ManagedWorktreeKind::Subagent, id)

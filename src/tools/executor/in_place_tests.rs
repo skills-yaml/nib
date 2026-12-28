@@ -112,6 +112,8 @@ fn main_checkout() -> (tempfile::TempDir, std::path::PathBuf) {
         &["config", "user.email", "nib-tests@example.invalid"],
     );
     git(&root, &["config", "user.name", "nib tests"]);
+    // Git for Windows converts line endings by default.
+    git(&root, &["config", "core.autocrlf", "false"]);
     git(&root, &["add", "a.txt"]);
     git(&root, &["commit", "--quiet", "-m", "initial"]);
     (repository, root)
@@ -192,4 +194,50 @@ async fn a_required_worktree_overrides_an_in_place_session() {
     assert!(crate::paths::NibPaths::project_state(&root)
         .join("worktrees/sessions")
         .is_dir());
+}
+
+/// The result shows a redacted folder; checks get the real one, and only from
+/// the latest call.
+#[tokio::test]
+async fn the_real_terminal_folder_is_kept_apart_from_the_redacted_result() {
+    let _home = TestNibHome::isolated();
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("flask-5e9edea238285d71");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("a.txt"), "one\n").unwrap();
+    let root = root.canonicalize().unwrap();
+    let store = SessionStore::new(&root);
+    let session = store.create_session_with_id("terminal-folder-session");
+    let mut executor = executor(&root, &store);
+    let terminal = |command: &str| {
+        call(
+            &root,
+            &session.id,
+            "run_terminal",
+            json!({"command": command}),
+        )
+    };
+
+    // A command that fails has run in a folder too.
+    for (command, success) in [("true", true), ("exit 3", false)] {
+        let result = executor.execute(terminal(command), Some(&session.id)).await;
+        assert_eq!(result.success, success, "{result:?}");
+        let shown = result.output.as_ref().expect("terminal output")["cwd"]
+            .as_str()
+            .expect("shown folder")
+            .to_string();
+        assert!(shown.contains("[REDACTED]"), "{shown}");
+        let real = executor.last_terminal_cwd.clone().expect("real folder");
+        assert_eq!(real.canonicalize().unwrap(), root);
+    }
+
+    // Another tool, and a call refused before it ran, leave no folder behind.
+    read(&mut executor, &root, &session.id, "a.txt").await;
+    assert_eq!(executor.last_terminal_cwd, None);
+    let result = executor.execute(terminal("true"), Some(&session.id)).await;
+    assert!(result.success, "{result:?}");
+    assert!(executor.last_terminal_cwd.is_some());
+    let refused = executor.execute(terminal("true"), Some("../other")).await;
+    assert!(!refused.success);
+    assert_eq!(executor.last_terminal_cwd, None);
 }

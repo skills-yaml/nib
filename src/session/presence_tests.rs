@@ -116,3 +116,21 @@ fn leave_all_removes_heartbeats_before_an_exit_that_skips_destructors() {
     // The later destructor finds nothing left to remove.
     drop(presence);
 }
+
+#[test]
+fn a_heartbeat_from_the_future_is_not_live() {
+    let state = tempfile::tempdir().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let presence = Presence::new(&state.path().join("sessions"), folder.path());
+    write_heartbeat(&presence, "live", folder.path(), Duration::ZERO);
+    assert!(any_live_in(&presence.dir));
+
+    let ahead = Heartbeat {
+        session_id: "live".to_string(),
+        folder: folder.path().to_path_buf(),
+        updated_at: unix_seconds(SystemTime::now()) + 3_600,
+    };
+    std::fs::write(presence.file("live"), serde_json::to_vec(&ahead).unwrap()).unwrap();
+
+    assert!(!any_live_in(&presence.dir));
+}

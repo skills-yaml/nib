@@ -949,22 +949,42 @@ fn command_dispatch_installs_lists_and_removes_from_configured_global_root() {
 #[serial]
 fn global_directory_resolution_uses_home_and_reports_missing_environment() {
     let home = tempdir().expect("home");
+    let user_folder = tempdir().expect("user folder");
     let previous_skills = std::env::var_os("NIB_SKILLS_DIR");
     let previous_home = std::env::var_os("HOME");
+    let previous_profile = std::env::var_os("USERPROFILE");
     std::env::remove_var("NIB_SKILLS_DIR");
     std::env::set_var("HOME", home.path());
-    assert_eq!(
-        global_skills_dir().expect("HOME fallback"),
-        home.path().join(".config/nib/skills")
-    );
+    std::env::set_var("USERPROFILE", user_folder.path());
+    let with_home = global_skills_dir();
 
     std::env::remove_var("HOME");
-    assert!(global_skills_dir()
-        .expect_err("missing global root")
-        .contains("could not determine"));
+    let without_home = global_skills_dir();
+    std::env::set_var("HOME", "");
+    let with_empty_home = global_skills_dir();
 
+    std::env::set_var("USERPROFILE", "");
+    let with_empty_values = global_skills_dir();
+    std::env::remove_var("HOME");
+    std::env::remove_var("USERPROFILE");
+    let without_either = global_skills_dir();
+
+    restore_env("USERPROFILE", previous_profile);
     restore_env("HOME", previous_home);
     restore_env("NIB_SKILLS_DIR", previous_skills);
+
+    assert_eq!(
+        with_home.expect("HOME comes first"),
+        home.path().join(".config/nib/skills")
+    );
+    let fallback = user_folder.path().join(".config/nib/skills");
+    assert_eq!(without_home.expect("USERPROFILE fallback"), fallback);
+    assert_eq!(with_empty_home.expect("empty HOME is ignored"), fallback);
+    for missing in [with_empty_values, without_either] {
+        assert!(missing
+            .expect_err("missing global root")
+            .contains("could not determine"));
+    }
 }
 
 #[test]
@@ -1025,6 +1045,7 @@ fn http_manifest_failure_is_reported_without_installing() {
 }
 
 #[test]
+#[serial]
 fn management_controls_and_selection_share_the_runtime_catalog() {
     let root = tempdir().expect("project");
     let skill_dir = root.path().join(".agents/skills/test-review");

@@ -1051,3 +1051,90 @@ prompt-caching (FT-022), skills-mcp (T083, T093), and tools-sandbox (T080).
 Acceptance criteria, spec headers, status catalog rows, release reservations, and
 memory references are fully reconciled. T023 remains active in development.
 
+## 2026-12-27 - T094: startup permission flags and session sandbox
+
+- Type: decision
+- Source: T094
+- Confidence: high
+- Review: independent exact-candidate review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` the permission and sandbox flags shared by `nib`,
+`nib chat`, `nib tui` and `nib run`, sandbox precedence, the trust and pin rules
+for `full-access`, and the `/permissions` (project default) and `/mode` (session)
+split. It supersedes only the `nib run`-only flag scope in the T080 phase 6
+decision. T094 stays in `test`; main delivery is pending.
+
+## 2026-12-27 - T098: displayed posture follows the profile root
+
+- Type: decision
+- Source: T098
+- Confidence: high
+- Review: independent exact-candidate review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` that displayed posture describes the profile root, that
+`/sandbox full-access` checks both the launch folder and the profile root, and that
+plain mode prints the posture after every session change. It clarifies the T094
+decision of the same date. T098 is in `development`.
+
+## 2026-12-27 - T099: an interrupted state move finishes first
+
+- Type: decision
+- Source: T099
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` that an unfinished state move finishes before anything
+else uses the state or stops nib with the reason, which leases and process records
+count, which destinations give way and where they are kept, that copies with user
+content are never merged, that the "state moved" marker is written first, how open
+entries postpone the move on Windows, and that project memory from before profiles is
+copied only by a folder's first profile migration and never replaces a profile's
+memory. T099 is in `development`.
+
+## 2026-12-27 - T100: one home folder lookup
+
+- Type: decision
+- Source: T100
+- Confidence: high
+- Review: independent exact-candidate review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` that user-level lookups use `HOME`, then `USERPROFILE`,
+and ignore empty values. T100 is in `development`.
+
+## 2026-12-28 - T103: cleanup leases are removed under the store lock
+
+- Type: decision
+- Source: T103
+- Confidence: high
+- Review: independent review of locking and data integrity before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` how cleanup leases are removed and that a finished output is
+kept when its lease cannot be removed in time. T103 is in `development`.
+
+## 2026-12-28 - T104: redacted output is for saving and showing only
+
+- Type: decision
+- Source: T104
+- Confidence: high
+- Review: independent review of the merge check before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` that checks use the real folder of a command, not the redacted
+one in its result. T104 is in `development`.

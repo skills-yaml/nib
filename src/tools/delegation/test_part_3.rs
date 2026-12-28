@@ -1411,6 +1411,7 @@ async fn merge_rejects_child_edit_after_immutable_verification_snapshot() {
         }),
         root.path(),
         evidence,
+        Some(&target.worktree_path),
         None,
     )
     .await
@@ -1432,6 +1433,65 @@ async fn merge_rejects_child_edit_after_immutable_verification_snapshot() {
             .status,
         "verification_failed"
     );
+}
+
+/// Successful evidence for `worktree` as the executor creates it: the output,
+/// including its `cwd`, is redacted.
+fn redacted_verification_evidence(worktree: &Path) -> VerificationEvidence {
+    let cwd = crate::tools::executor::redact_text(&worktree.to_string_lossy());
+    assert!(cwd.contains("[REDACTED]"), "{cwd}");
+    VerificationEvidence {
+        tool_name: "run_terminal".to_string(),
+        command: "true".to_string(),
+        worktree_path: worktree.to_path_buf(),
+        success: true,
+        output: Some(json!({"command": "true", "exit_code": 0, "cwd": cwd})),
+        error: None,
+        approval_granted: true,
+        approval_source: Some("user".to_string()),
+        duration_seconds: 0.01,
+        configured_provider: "internal".to_string(),
+        sandbox_profile: "internal".to_string(),
+        boundaries: BoundaryConfig::default(),
+        session_id: Some("parent".to_string()),
+        snapshot_commit: None,
+        executed_at: Utc::now(),
+    }
+}
+
+#[test]
+fn verification_evidence_is_checked_against_the_real_folder() {
+    let root = tempfile::tempdir().expect("root");
+    let root = root.path().canonicalize().expect("canonical root");
+    // Two projects named `flask`: their state folders differ only in the part
+    // that redaction removes.
+    let worktree = root.join("flask-5e9edea238285d71");
+    let other = root.join("flask-0f1e2d3c4b5a6978");
+    std::fs::create_dir(&worktree).expect("worktree");
+    std::fs::create_dir(&other).expect("other worktree");
+    let evidence = redacted_verification_evidence(&worktree);
+    assert_eq!(
+        evidence.output,
+        redacted_verification_evidence(&other).output
+    );
+    let check = |cwd: Option<&Path>| {
+        validate_verification_evidence("true", &evidence, cwd, &worktree, false)
+    };
+
+    check(Some(&worktree)).expect("the real worktree is accepted");
+    for (cwd, expected) in [
+        (Some(other.as_path()), "outside the subagent worktree"),
+        (Some(root.as_path()), "outside the subagent worktree"),
+        (Some(&*root.join("missing")), "cwd is unavailable"),
+        (None, "missing terminal cwd"),
+    ] {
+        let error = check(cwd).expect_err("unproven folder must be refused");
+        assert!(error.contains(expected), "{cwd:?}: {error}");
+    }
+    // Evidence of one project is refused for the other.
+    let error = validate_verification_evidence("true", &evidence, Some(&worktree), &other, false)
+        .expect_err("evidence of another project must be refused");
+    assert!(error.contains("different worktree"), "{error}");
 }
 
 #[test]
@@ -1661,8 +1721,24 @@ async fn delegation_accepts_a_dos_short_project_root_and_persists_canonical_owne
     .expect("delegate through DOS short root");
     let id = started["subagent_id"].as_str().expect("subagent id");
     let record = get_subagent_record(&short_root, id).expect("delegation record");
-    assert!(record.worktree_path.starts_with(&canonical_root));
+    assert!(record
+        .worktree_path
+        .starts_with(crate::paths::NibPaths::project_state(&canonical_root)));
     assert!(!record.worktree_path.starts_with(&short_root));
+    // The worktree receipt keeps the project folder.
+    let receipts =
+        crate::paths::NibPaths::project_state(&canonical_root).join("worktree-ownership");
+    let roots: Vec<PathBuf> = std::fs::read_dir(receipts)
+        .expect("receipts")
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let bytes = std::fs::read(entry.path()).ok()?;
+            serde_json::from_slice::<serde_json::Value>(&bytes).ok()
+        })
+        .filter(|receipt| receipt["logical_id"] == id)
+        .map(|receipt| PathBuf::from(receipt["project_root"].as_str().expect("project root")))
+        .collect();
+    assert_eq!(roots, [canonical_root.clone()]);
 
     match resolve_subagent_cancellation_async(&short_root, id).await {
         CancelSubagentResolution::Cancelled { .. } | CancelSubagentResolution::Terminal { .. } => {}

@@ -413,9 +413,9 @@ fn project_mounts_order_protections_after_workspace() {
         .unwrap();
     let text = |path: &Path| path.to_string_lossy().to_string();
     let (project_text, worktree_text) = (text(&project), text(&worktree));
-    let state = format!("{project_text}/.nib");
-    let git_dir = format!("{project_text}/.git");
-    let pointer = format!("{worktree_text}/.git");
+    let state = text(&project.join(".nib"));
+    let git_dir = text(&project.join(".git"));
+    let pointer = text(&worktree.join(".git"));
     let position = |needle: &[&str]| {
         args.windows(needle.len())
             .rposition(|window| window == needle)

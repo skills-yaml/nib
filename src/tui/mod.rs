@@ -22,6 +22,7 @@ use crate::interactive::{
 };
 use crate::interactive::{bounded_public_text, control_safe_text};
 use crate::llm::types::StreamEvent;
+use crate::sandbox::SandboxLevel;
 use crate::session::SessionStore;
 use crossterm::event::{
     self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEventKind, KeyModifiers,
@@ -46,8 +47,10 @@ use tokio::sync::oneshot;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::agent::CancellationSignal;
-use crate::tools::executor::{ApprovalContext, ApprovalHandler};
-use crate::tools::models::{ApprovalDecision, PermissionLevel, ToolCall};
+use crate::tools::executor::{
+    permission_mode_label, ApprovalContext, ApprovalHandler, ToolExecutor,
+};
+use crate::tools::models::{ApprovalDecision, ApprovalMode, PermissionLevel, ToolCall};
 
 mod activity;
 mod chrome;
@@ -82,12 +85,96 @@ pub use state::{
     StartupUpdate, TuiApprovalHandler, TuiApprovalRequest, TuiQuestionHandler, TuiQuestionRequest,
 };
 
+/// Validate explicit startup posture before resolving or creating a session.
+pub fn resolve_startup_session(
+    project_root: &Path,
+    profile_root: &Path,
+    store: &SessionStore,
+    requested_session: Option<&str>,
+    permission_mode: Option<ApprovalMode>,
+    sandbox: Option<SandboxLevel>,
+) -> Result<crate::interactive::SessionResolution, String> {
+    if let Some(level) = sandbox {
+        let config =
+            crate::config::load_nib_config_full(project_root).map_err(|error| error.to_string())?;
+        let mut execution = config.execution;
+        execution.sandbox = level.as_str().to_string();
+        execution.sandbox_explicit = true;
+        for root in std::iter::once(project_root)
+            .chain((profile_root != project_root).then_some(profile_root))
+        {
+            if level == SandboxLevel::FullAccess
+                && !crate::tools::permission_rules::project_trusted(root)
+            {
+                return Err(
+                    "Sandbox full-access requires a trusted project (/permissions trust).".into(),
+                );
+            }
+            let posture = ToolExecutor::effective_execution_posture(
+                root,
+                execution.clone(),
+                &config.approvals,
+            );
+            if posture.sandbox != level {
+                let reason = posture
+                    .sandbox_note
+                    .unwrap_or("the effective boundary keeps the sandbox in force");
+                return Err(format!(
+                    "--sandbox {} cannot apply here: {reason}",
+                    level.as_str()
+                ));
+            }
+        }
+    }
+
+    let resolution = resolve_session(store, requested_session)?;
+    if permission_mode.is_some() || sandbox.is_some() {
+        let id = resolution.session_id();
+        let _idle = sandbox
+            .map(|_| store.try_acquire_run_lease(id))
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        store
+            .update_session(id, |session| {
+                if let Some(mode) = permission_mode {
+                    session.permission_mode = Some(permission_mode_label(mode).to_string());
+                }
+                if let Some(level) = sandbox {
+                    session.sandbox = Some(level.as_str().to_string());
+                }
+                Ok(())
+            })
+            .map_err(|error| format!("failed to set session posture: {error}"))?;
+    }
+    Ok(resolution)
+}
+
 pub fn run_tui(
     project_root: &Path,
     run_goal: Option<String>,
     requested_session: Option<String>,
     update: Option<StartupUpdate>,
     worktree: bool,
+) -> io::Result<()> {
+    run_tui_with_permissions(
+        project_root,
+        run_goal,
+        requested_session,
+        update,
+        worktree,
+        None,
+        None,
+    )
+}
+
+pub fn run_tui_with_permissions(
+    project_root: &Path,
+    run_goal: Option<String>,
+    requested_session: Option<String>,
+    update: Option<StartupUpdate>,
+    worktree: bool,
+    permission_mode: Option<ApprovalMode>,
+    sandbox: Option<SandboxLevel>,
 ) -> io::Result<()> {
     if let Some(session_id) = requested_session.as_deref() {
         crate::config::load_nib_config_full(project_root)
@@ -127,9 +214,16 @@ pub fn run_tui(
         let profile_scope = crate::interactive::resolve_interactive_profile_scope(project_root)
             .map_err(io::Error::other)?;
         let profile_id = profile_scope.profile_id().to_string();
+        let resolution = resolve_startup_session(
+            project_root,
+            profile_scope.root_path(),
+            profile_scope.session_store(),
+            requested_session.as_deref(),
+            permission_mode,
+            sandbox,
+        )
+        .map_err(io::Error::other)?;
         let store = profile_scope.into_session_store();
-        let resolution =
-            resolve_session(&store, requested_session.as_deref()).map_err(io::Error::other)?;
         let active_session_id = resolution.session_id().to_string();
         let session_origin = resolution.tui_origin().to_string();
         let mut session_notice = resolution.tui_notice();
@@ -158,19 +252,13 @@ pub fn run_tui(
     })();
     let restoration = restore_guard.restore();
     match (result, restoration) {
-        (Ok(notice), Ok(())) => {
+        (Ok(notice), restoration) => {
             if let Some(notice) = notice {
                 eprintln!("{notice}");
             }
-            Ok(())
+            restoration
         }
         (Err(error), Ok(())) => Err(error),
-        (Ok(notice), Err(error)) => {
-            if let Some(notice) = notice {
-                eprintln!("{notice}");
-            }
-            Err(error)
-        }
         (Err(error), Err(restoration)) => Err(io::Error::other(format!(
             "{error}; terminal restoration also failed: {restoration}"
         ))),
@@ -224,3 +312,118 @@ fn enable_mouse_capture() -> io::Result<()> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod startup_tests {
+    use super::*;
+    use crate::interactive::{execute_interactive_command, parse_interactive_command};
+    use ratatui::{backend::TestBackend, Terminal};
+
+    #[test]
+    fn startup_refuses_full_access_pinned_in_the_execution_profile() {
+        let _home = crate::paths::TestNibHome::isolated();
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let profile = root.join("profile");
+        std::fs::create_dir(&profile).unwrap();
+        std::fs::write(profile.join("AGENTS.md"), "nib-sandbox: require-bwrap\n").unwrap();
+        for dir in [root, profile.as_path()] {
+            crate::tools::permission_rules::set_project_trust(dir, true).unwrap();
+        }
+        let store = SessionStore::for_project(root).unwrap();
+        let error = resolve_startup_session(
+            root,
+            &profile,
+            &store,
+            None,
+            Some(ApprovalMode::Off),
+            Some(SandboxLevel::FullAccess),
+        )
+        .unwrap_err();
+        assert!(
+            error.starts_with("--sandbox full-access cannot apply here"),
+            "{error}"
+        );
+        assert!(store.list_result().unwrap().is_empty());
+    }
+
+    #[test]
+    fn startup_auto_warning_clears_after_switching_modes_and_finishing_the_request() {
+        let _home = crate::paths::TestNibHome::isolated();
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let store = SessionStore::for_project(root).unwrap();
+        let resolution = resolve_startup_session(
+            root,
+            root,
+            &store,
+            None,
+            Some(ApprovalMode::Off),
+            Some(SandboxLevel::ReadOnly),
+        )
+        .unwrap();
+        let id = resolution.session_id();
+        let welcome = StartupWelcome::new(root, None);
+        let mut started = None;
+        let mut terminal = Terminal::new(TestBackend::new(100, 1)).unwrap();
+        let mut draw_footer = |active| {
+            let session = store.load(id).unwrap();
+            let mut chrome = format_tui_interaction_chrome(root, Some(&session), id).unwrap();
+            welcome.apply_permission_warning(&mut chrome, &mut started, active);
+            let footer = footer_line(
+                &chrome,
+                &TranscriptViewport::default(),
+                0,
+                WaitingKind::None,
+                None,
+                false,
+            );
+            terminal
+                .draw(|frame| frame.render_widget(Paragraph::new(footer.as_str()), frame.area()))
+                .unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>()
+        };
+
+        let initial = draw_footer(true);
+        assert!(
+            initial.contains("mode auto") && initial.contains("read-only"),
+            "{initial}"
+        );
+        assert!(initial.contains("Prompts skipped"), "{initial}");
+
+        let lease = store.try_acquire_run_lease(id).unwrap();
+        let refusal = resolve_startup_session(
+            root,
+            root,
+            &store,
+            Some(id),
+            Some(ApprovalMode::Plan),
+            Some(SandboxLevel::WorkspaceWrite),
+        )
+        .unwrap_err();
+        assert!(refusal.contains("active agent run"), "{refusal}");
+        let session = store.load(id).unwrap();
+        assert_eq!(session.permission_mode.as_deref(), Some("auto"));
+        assert_eq!(session.sandbox.as_deref(), Some("read-only"));
+
+        let command = parse_interactive_command("/mode ask").unwrap().unwrap();
+        execute_interactive_command(command, root, &store, id).unwrap();
+        let active = draw_footer(true);
+        assert!(active.contains("ask (next request)"), "{active}");
+        assert!(active.contains("Prompts skipped"), "{active}");
+
+        drop(lease);
+        let idle = draw_footer(false);
+        assert!(
+            idle.contains("mode ask") && idle.contains("read-only"),
+            "{idle}"
+        );
+        assert!(!idle.contains("Prompts skipped"), "{idle}");
+    }
+}

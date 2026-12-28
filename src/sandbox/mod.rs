@@ -2313,27 +2313,18 @@ mod tests {
     /// a private /tmp; the workspace-write profile binds the workspace.
     #[test]
     fn read_only_profile_binds_nothing_writable_and_a_private_tmp() {
-        let cwd = tempdir().expect("cwd");
-        let cwd_str = cwd
-            .path()
-            .canonicalize()
-            .unwrap()
-            .to_string_lossy()
-            .to_string();
-        let read_only = build_bwrap_args(
-            "true",
-            cwd.path(),
-            &BoundaryConfig::default(),
-            READ_ONLY_PROFILE,
-        )
-        .unwrap();
+        let directory = tempdir().expect("cwd");
+        let cwd = directory.path().canonicalize().unwrap();
+        let cwd_str = cwd.to_string_lossy().to_string();
+        let read_only =
+            build_bwrap_args("true", &cwd, &BoundaryConfig::default(), READ_ONLY_PROFILE).unwrap();
         assert!(read_only.windows(2).any(|pair| pair == ["--tmpfs", "/tmp"]));
         assert!(
             !read_only.iter().any(|arg| arg == "--bind"),
             "{read_only:?}"
         );
         let writable =
-            build_bwrap_args("true", cwd.path(), &BoundaryConfig::default(), "restricted").unwrap();
+            build_bwrap_args("true", &cwd, &BoundaryConfig::default(), "restricted").unwrap();
         assert!(!writable.windows(2).any(|pair| pair == ["--tmpfs", "/tmp"]));
         assert!(writable
             .windows(2)

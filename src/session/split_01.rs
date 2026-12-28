@@ -487,6 +487,9 @@ pub struct Session {
     /// `approvals.mode` for this session's runs (T080).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<String>,
+    /// Sandbox level selected for this session's runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<String>,
     /// Where this session works, decided at its runs (T080 phase 5c).
     /// Absent for sessions from before phase 5c.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -643,6 +646,8 @@ fn session_settings_mismatch(expected: &Session, published: &Session) -> Option<
         Some("forked_from")
     } else if expected.permission_mode != published.permission_mode {
         Some("permission_mode")
+    } else if expected.sandbox != published.sandbox {
+        Some("sandbox")
     } else if expected.workspace != published.workspace {
         Some("workspace")
     } else {
@@ -735,6 +740,7 @@ impl Session {
             display_name: None,
             forked_from: None,
             permission_mode: None,
+            sandbox: None,
             workspace: None,
         }
     }
