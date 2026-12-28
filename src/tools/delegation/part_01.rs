@@ -347,7 +347,7 @@ pub(crate) enum DelegationWorkLimit {
 enum DelegationLockPhase {
     Preparing,
     HeldElsewhere,
-    Acquired { after: Duration },
+    Acquired { after: Duration, waited: bool },
 }
 
 /// The deadline of one lock, and how far it has come. A deadline error says
@@ -382,8 +382,10 @@ impl DelegationLockClock {
     /// then does the limit of the work apply.
     fn acquired(&self, work_limit: DelegationWorkLimit) -> Result<(), String> {
         let now = Instant::now();
+        let waited = matches!(self.phase.get(), DelegationLockPhase::HeldElsewhere);
         self.phase.set(DelegationLockPhase::Acquired {
             after: now.saturating_duration_since(self.started),
+            waited,
         });
         self.ensure()?;
         match work_limit {
@@ -412,9 +414,14 @@ impl DelegationLockClock {
             DelegationLockPhase::HeldElsewhere => {
                 format!("{summary}; another process or thread held the lock")
             }
-            DelegationLockPhase::Acquired { after } => format!(
-                "{summary}; the lock was acquired after {} ms, but the work did not finish in time",
-                after.as_millis()
+            DelegationLockPhase::Acquired { after, waited } => format!(
+                "{summary}; the lock was acquired after {} ms{}, but the work did not finish in time",
+                after.as_millis(),
+                if waited {
+                    ", after waiting for another holder"
+                } else {
+                    ""
+                }
             ),
         }
     }

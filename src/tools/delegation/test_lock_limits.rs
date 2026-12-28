@@ -5,6 +5,21 @@ use super::*;
 const DEADLINE: &str = "delegation state lock deadline elapsed: ";
 const HELD: &str = "another process or thread held the lock";
 const SLOW_WORK: &str = "the work did not finish in time";
+const WAITED_FIRST: &str = "after waiting for another holder";
+const RUN_AGAIN: &str =
+    "run `nib doctor --fix --confirm-no-legacy-processes` again to continue the migration";
+
+/// Tests wait for all of this limit. Before that, only a few files are
+/// touched; Windows gets more time for them.
+fn short_limit() -> Duration {
+    Duration::from_secs(if cfg!(windows) { 5 } else { 1 })
+}
+
+fn sleep_past(deadline: Instant) {
+    std::thread::sleep(
+        deadline.saturating_duration_since(Instant::now()) + Duration::from_millis(50),
+    );
+}
 
 /// Creates `count` unused legacy lock pairs and returns their paths.
 fn legacy_pairs(project_root: &Path, count: usize) -> Vec<(PathBuf, PathBuf)> {
@@ -48,11 +63,9 @@ fn slow_work_without_another_holder_is_not_blamed_on_the_lock() {
     let root = tempfile::tempdir().expect("root");
     let records = ensure_records_directory(root.path()).expect("records");
     let lock = record_lock_path(root.path(), "sub-slow-work").expect("record lock");
-    let limit = expiry_checkpoint_timeout();
+    let limit = short_limit();
     let slow = |_: &crate::daemons::state::StableDirectory, deadline: Instant| {
-        std::thread::sleep(
-            deadline.saturating_duration_since(Instant::now()) + Duration::from_millis(50),
-        );
+        sleep_past(deadline);
         Err::<(), _>("the step before the end failed".to_string())
     };
 
@@ -72,6 +85,7 @@ fn slow_work_without_another_holder_is_not_blamed_on_the_lock() {
         assert!(error.contains(SLOW_WORK), "{error}");
         assert!(error.contains("the step before the end failed"), "{error}");
         assert!(!error.contains(HELD), "{error}");
+        assert!(!error.contains(WAITED_FIRST), "{error}");
     }
 }
 
@@ -122,14 +136,14 @@ fn the_migration_may_work_longer_than_the_lock_limit() {
 fn a_migration_that_runs_out_of_time_continues_on_the_next_run() {
     let root = tempfile::tempdir().expect("root");
     let pairs = legacy_pairs(root.path(), 6);
-    let work_limit = expiry_checkpoint_timeout() * 5;
+    let work_limit = short_limit() * 2;
 
     let error = confirm_no_legacy_subagent_processes_with_hooks(
         root.path(),
         work_limit,
         |_| Ok(()),
-        |removed| {
-            if removed == 2 {
+        |step| {
+            if step == LegacyLockMigrationStep::PairsRemoved(2) {
                 std::thread::sleep(work_limit);
             }
         },
@@ -138,10 +152,7 @@ fn a_migration_that_runs_out_of_time_continues_on_the_next_run() {
 
     assert!(error.starts_with(DEADLINE), "{error}");
     assert!(error.contains(SLOW_WORK), "{error}");
-    assert!(
-        error.contains("run `nib doctor --fix --confirm-no-legacy-processes` again to continue"),
-        "{error}"
-    );
+    assert!(error.contains(RUN_AGAIN), "{error}");
     assert!(!error.contains(HELD), "{error}");
     // Running out of time is not a rejection of the migration.
     assert!(!error.contains("rejected"), "{error}");
@@ -170,7 +181,7 @@ fn a_migration_that_runs_out_of_time_continues_on_the_next_run() {
 fn others_that_wait_for_a_running_migration_keep_their_own_limit() {
     let root = tempfile::tempdir().expect("root");
     let pairs = legacy_pairs(root.path(), 2);
-    let limit = expiry_checkpoint_timeout() * 2;
+    let limit = short_limit();
     let mut waited = None;
 
     confirm_no_legacy_subagent_processes_with_scan_hook(root.path(), |pass| {
@@ -211,4 +222,64 @@ fn a_held_record_lock_stops_the_migration_within_the_lock_limit() {
     drop(held);
     confirm_no_legacy_subagent_processes(root.path()).expect("the released lock is taken");
     assert_eq!(remaining(&pairs), 0);
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn slow_work_after_waiting_for_another_holder_names_both() {
+    let root = tempfile::tempdir().expect("root");
+    let id = "sub-waited-first";
+    let held = hold_subagent_record_lock_for_test(root.path(), id).expect("record lock");
+    let lock = record_lock_path(root.path(), id).expect("record lock path");
+    let limit = short_limit() * 2;
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(limit / 2);
+        drop(held);
+    });
+
+    let error = with_bounded_delegation_lock_in_until(
+        &lock,
+        &records_dir(root.path()),
+        Instant::now() + limit,
+        |_, deadline| {
+            sleep_past(deadline);
+            Ok(())
+        },
+    )
+    .expect_err("slow work passes its deadline");
+    release.join().expect("release the lock");
+
+    assert!(error.starts_with(DEADLINE), "{error}");
+    assert!(error.contains("the lock was acquired after "), "{error}");
+    assert!(error.contains(WAITED_FIRST), "{error}");
+    assert!(error.contains(SLOW_WORK), "{error}");
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn a_migration_completed_too_late_is_not_to_be_continued() {
+    let root = tempfile::tempdir().expect("root");
+    let pairs = legacy_pairs(root.path(), 2);
+    let work_limit = short_limit() * 2;
+
+    let error = confirm_no_legacy_subagent_processes_with_hooks(
+        root.path(),
+        work_limit,
+        |_| Ok(()),
+        |step| {
+            if step == LegacyLockMigrationStep::Completed {
+                std::thread::sleep(work_limit);
+            }
+        },
+    )
+    .expect_err("the final check of the lock is too late");
+
+    assert!(error.contains(SLOW_WORK), "{error}");
+    assert!(!error.contains(RUN_AGAIN), "{error}");
+    assert!(
+        error.ends_with("the migration was already recorded as completed"),
+        "{error}"
+    );
+    assert_eq!(remaining(&pairs), 0);
+    ensure_records_directory(root.path()).expect("a completed migration allows ordinary use");
 }

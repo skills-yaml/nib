@@ -18,12 +18,20 @@ pub(crate) fn confirm_no_legacy_subagent_processes_with_scan_hook(
     )
 }
 
-/// `after_pair` gets the number of lock pairs removed in the current pass.
+/// What the offline migration has just done; tests can pause there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LegacyLockMigrationStep {
+    /// The number of lock pairs removed in the current pass.
+    PairsRemoved(usize),
+    /// The receipt was saved as completed.
+    Completed,
+}
+
 pub(crate) fn confirm_no_legacy_subagent_processes_with_hooks(
     project_root: &Path,
     work_limit: Duration,
     mut after_scan: impl FnMut(usize) -> Result<(), String>,
-    mut after_pair: impl FnMut(usize),
+    mut after_step: impl FnMut(LegacyLockMigrationStep),
 ) -> Result<usize, String> {
     let project_root = canonical_project_root(project_root)?;
     let deadline = Instant::now() + SUBAGENT_RECORD_LOCK_TIMEOUT;
@@ -31,6 +39,7 @@ pub(crate) fn confirm_no_legacy_subagent_processes_with_hooks(
     let lock_path = crate::paths::NibPaths::project_state(&project_root)
         .join(".subagent-legacy-lock-migration.lock");
     let work_deadline = std::cell::Cell::new(None);
+    let completed = std::cell::Cell::new(false);
     let result = with_delegation_lock_and_work_limit(
         &records,
         DelegationLockClock::new(&lock_path, deadline, None),
@@ -74,7 +83,7 @@ pub(crate) fn confirm_no_legacy_subagent_processes_with_hooks(
                 Some(deadline),
                 &receipt,
                 &mut after_scan,
-                &mut after_pair,
+                &mut after_step,
             ) {
                 // Out of time, not rejected: the receipt stays pending, and the
                 // next run continues with it.
@@ -101,15 +110,19 @@ pub(crate) fn confirm_no_legacy_subagent_processes_with_hooks(
             receipt.completed_at = Some(Utc::now());
             receipt.artifacts.clear();
             save_legacy_record_lock_migration_receipt(records_directory, &receipt, Some(deadline))?;
+            completed.set(true);
+            after_step(LegacyLockMigrationStep::Completed);
             Ok(artifact_count)
         },
         |_| Ok(()),
     );
     result.map_err(|error| {
-        if work_deadline
+        let out_of_time = work_deadline
             .get()
-            .is_some_and(|deadline| Instant::now() >= deadline)
-        {
+            .is_some_and(|deadline| Instant::now() >= deadline);
+        if out_of_time && completed.get() {
+            format!("{error}; the migration was already recorded as completed")
+        } else if out_of_time {
             format!(
                 "{error}; run `nib doctor --fix --confirm-no-legacy-processes` again to continue the migration"
             )
@@ -545,7 +558,7 @@ pub(crate) fn migrate_legacy_record_locks_locked_with_scan_hook(
     deadline: Option<Instant>,
     receipt: &LegacyRecordLockMigrationReceipt,
     after_scan: &mut impl FnMut(usize) -> Result<(), String>,
-    after_pair: &mut impl FnMut(usize),
+    after_step: &mut impl FnMut(LegacyLockMigrationStep),
 ) -> Result<(), String> {
     let records = records_directory.path();
     let legacy_locks = records.join(".locks");
@@ -624,7 +637,7 @@ pub(crate) fn migrate_legacy_record_locks_locked_with_scan_hook(
                     }
                 },
             )?;
-            after_pair(index + 1);
+            after_step(LegacyLockMigrationStep::PairsRemoved(index + 1));
         }
         for quarantine in retained_quarantines {
             ensure_subagent_reconciliation_deadline(deadline)?;

@@ -15,8 +15,9 @@ process held the lock, and an error of the work itself was dropped.
 **Failed CI run:** in run [52281086385](https://github.com/skills-yaml/nib/actions/runs/52281086385) on `main` (`bf76e8e`), attempt 1, `macOS Tests` failed in
 `global_subagent_legacy_lock_migration_is_bounded_and_fails_closed_for_live_owner` with this
 error. The identical tree had passed on macOS in run [52273584995](https://github.com/skills-yaml/nib/actions/runs/52273584995). The
-Linux and Windows jobs of the failed run passed. A second attempt of the macOS job had not
-finished when this was written.
+Linux and Windows jobs of the failed run passed. Attempt 2 of the
+macOS job was cancelled, because GitHub had no free machine; that gives no result. The result
+of attempt 3 is to be recorded here before integration.
 
 **Cause:** slow work is strongly supported, not proven. Neighbouring tests were 2.5 to 7
 times slower in the failed run, and the old error cannot tell the two cases apart.
@@ -37,8 +38,10 @@ after 5 seconds.
 - A timeout error of a delegation lock keeps its present text as its start and adds the
   phase: nib was preparing the lock; another process or thread held it; or the lock was
   acquired after a given time and the work did not finish. An error of the work is added.
+  If another holder was seen before the lock was acquired, the error says that too.
 - The offline migration keeps 5 seconds for preparing and acquiring its lock. Its work then
   has its own limit of 60 seconds. At that limit the error asks for the same command again.
+  If the migration was already recorded as completed, the error says so instead.
 
 ### Non-Goals
 
@@ -125,5 +128,10 @@ Rationale: The rule for limits and timeout errors of delegation locks is recorde
 - **2026-12-28:** For AC-6, from reading: tool results and the errors of the MCP server are
   redacted as a whole, so the added text is covered. The error in a saved subagent record and
   the output of `nib doctor` were not redacted before and still are not (T111).
+- **2026-12-28:** An independent review approved this change without blocking findings. In that
+  review a real migration of 600 pairs was killed 23 times and always resumed. Its optional
+  findings were then added: the error names an earlier holder, a migration that was completed
+  too late is not to be continued, and the tests wait less on Windows. The tests for the first
+  two failed before this follow-up and pass with it.
 - **Open:** `task versions:check` refuses a development spec whose version is not reserved, and
   `task docs:check` and `task check` stop at that step. Their other steps pass.
