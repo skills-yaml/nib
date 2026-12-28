@@ -2,7 +2,7 @@
 
 State: development
 Primary Feature: agent-runtime
-Status Rationale: Active implementation on 2026-12-28 after a session with a late background result accepted no new prompt on Linux with 0.3.1 and 0.8.3; the next patch after 0.8.4 is expected and not reserved yet; independent review and integration remain pending.
+Status Rationale: Active implementation on 2026-12-28 after a session with a late background result accepted no new prompt on Linux with 0.3.1 and 0.8.3; member of patch 0.8.5 (nib-session-continuity), applied once with T112; independent review approved 2b7d239, which contains this change; integration remains pending.
 
 ## Problem and Outcome
 
@@ -101,7 +101,7 @@ existing sessions work again without a change to their stored messages.
 
 | Component | Impact | Release | Rationale |
 | --- | --- | --- | --- |
-| nib | patch | next patch after 0.8.4 | Compatible reliability fix; to be reserved and applied once before integration. |
+| nib | patch | nib-session-continuity | Compatible reliability fix; shares patch 0.8.5, applied once with T112. |
 
 ## Memory Impact
 
@@ -127,5 +127,5 @@ Rationale: How nib adds a user message after a tool result is recorded in
   agent, daemon, interactive, context, delegation and checkpoint groups, 27 tests in
   `tests/delegation.rs`, 17 in `tests/session_roundtrip.rs` and 71 in
   `tests/test_runtime_e2e.rs`. macOS and Windows have not run this change.
-- **Open:** `task versions:check` refuses a development spec whose version is not reserved, and
-  `task docs:check` and `task check` stop at that step. Their other steps pass.
+- **2026-12-28:** Published 0.8.4 is bound to `f50e4b9` and closed. Patch 0.8.5 was reserved and applied
+  once for T112, T114, T115 and T122.

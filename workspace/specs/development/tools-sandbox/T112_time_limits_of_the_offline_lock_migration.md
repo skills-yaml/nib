@@ -2,7 +2,7 @@
 
 State: development
 Primary Feature: tools-sandbox
-Status Rationale: Active implementation on 2026-12-28 after one macOS CI run on main failed on this; the misleading error is reproduced on Linux; the next patch after 0.8.4 is expected and not reserved yet; independent review and integration remain pending.
+Status Rationale: Active implementation on 2026-12-28 after one macOS CI run on main failed on this; the misleading error is reproduced on Linux; patch 0.8.5 (nib-session-continuity) applied once; independent review approved 2b7d239, which contains this change; integration remains pending.
 
 ## Problem and Outcome
 
@@ -105,7 +105,7 @@ after 5 seconds.
 
 | Component | Impact | Release | Rationale |
 | --- | --- | --- | --- |
-| nib | patch | next patch after 0.8.4 | Compatible reliability fix; to be reserved and applied once before integration. |
+| nib | patch | nib-session-continuity | Compatible reliability fix; published 0.8.4 is closed, so patch 0.8.5 is reserved and applied once. |
 
 ## Memory Impact
 
@@ -136,5 +136,5 @@ Rationale: The rule for limits and timeout errors of delegation locks is recorde
   two failed before this follow-up and pass with it.
 - **2026-12-28:** Attempt 3 of the failed run on `main` passed on macOS. This does not explain the
   first failure.
-- **Open:** `task versions:check` refuses a development spec whose version is not reserved, and
-  `task docs:check` and `task check` stop at that step. Their other steps pass.
+- **2026-12-28:** Published 0.8.4 is bound to `f50e4b9` and closed. Patch 0.8.5 was reserved and applied
+  once for T112, T114, T115 and T122.

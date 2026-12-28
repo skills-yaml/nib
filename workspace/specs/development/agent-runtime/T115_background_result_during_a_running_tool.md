@@ -2,7 +2,7 @@
 
 State: development
 Primary Feature: agent-runtime
-Status Rationale: Active implementation on 2026-12-28 after a background result stopped an active run on Linux with 0.3.1, 0.8.3 and the T114 commit; planned for the same patch as T114, which is not reserved yet; independent review and integration remain pending.
+Status Rationale: Active implementation on 2026-12-28 after a background result stopped an active run on Linux with 0.3.1, 0.8.3 and the T114 commit; member of patch 0.8.5 (nib-session-continuity), applied once with T112; independent review approved 2b7d239; integration remains pending.
 
 ## Problem and Outcome
 
@@ -111,7 +111,7 @@ executes a tool or waits for the user never stops that run, and both results are
 
 | Component | Impact | Release | Rationale |
 | --- | --- | --- | --- |
-| nib | patch | next patch after 0.8.4 | Compatible reliability fix, delivered with T114; to be reserved and applied once before integration. |
+| nib | patch | nib-session-continuity | Compatible reliability fix, delivered with T114; shares patch 0.8.5, applied once with T112. |
 
 ## Memory Impact
 
@@ -142,5 +142,5 @@ Rationale: How a run saves its tool result after another message is recorded in
   `tests/session_roundtrip.rs` and 71 in `tests/test_runtime_e2e.rs`. macOS and Windows have
   not run this change.
 - **2026-12-28:** The compression case was reproduced with a real worker and moved to T121.
-- **Open:** `task versions:check` refuses a development spec whose version is not reserved, and
-  `task docs:check` and `task check` stop at that step. Their other steps pass.
+- **2026-12-28:** Published 0.8.4 is bound to `f50e4b9` and closed. Patch 0.8.5 was reserved and applied
+  once for T112, T114, T115 and T122.

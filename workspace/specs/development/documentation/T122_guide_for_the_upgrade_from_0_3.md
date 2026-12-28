@@ -2,7 +2,7 @@
 
 State: development
 Primary Feature: documentation
-Status Rationale: Active documentation work on 2026-12-28; the guide and the notice were tried on Linux with 0.3.1 and 0.8.3 and approved after two corrections; a section about blocked subagents was added, tried and approved; a second one about interrupted starts was added, tried and approved; planned for the same patch as T112, T114 and T115, which is not reserved yet; integration remains pending.
+Status Rationale: Active documentation work on 2026-12-28; the guide and the notice were tried on Linux with 0.3.1 and 0.8.3 and approved after two corrections; a section about blocked subagents was added, tried and approved; a second one about interrupted starts was added, tried and approved; member of patch 0.8.5 (nib-session-continuity), applied once with T112; integration remains pending.
 
 ## Problem and Outcome
 
@@ -145,7 +145,7 @@ committed was added to the worktree.
 
 | Component | Impact | Release | Rationale |
 | --- | --- | --- | --- |
-| nib | patch | next patch after 0.8.4 | Documentation only; delivered with T112, T114 and T115 and their shared version, to be reserved and applied once before integration. |
+| nib | patch | nib-session-continuity | Documentation only; delivered with T112, T114 and T115 and their shared patch 0.8.5, applied once with T112. |
 
 ## Memory Impact
 
@@ -177,4 +177,6 @@ Rationale: The guide holds the steps, and T113 and T116 hold the open problems. 
 - **2026-12-28:** The section about interrupted starts now names other examples of a stall: a very slow
   disk, an overloaded computer or a stopped nib process. Only the stopped process was tried. It also says
   that several files without an id have no tried repair yet. The review of this correction is pending.
-- **Open:** `task versions:check` refuses a development spec whose version is not reserved.
+- **2026-12-28:** The review approved these changes at `5ab520d` and asked for one more sentence: step 3 now
+  also says that subagents stay blocked in this case.
+- **2026-12-28:** Joined patch 0.8.5, applied once with T112.

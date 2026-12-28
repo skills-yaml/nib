@@ -247,7 +247,8 @@ These steps were tried on Linux with 0.8.3, not on macOS or Windows.
 3. Open `~/.nib/projects/<project-key>/subagents/.preparations/`. It is hidden; `ls -A` shows
    it. It usually holds one file, `<id>.json`. If the message names an id, take the file with
    that id. If it names none and there are several files, move nothing. There is no tried
-   repair for this case yet, so do not delete any of the files either.
+   repair for this case yet, so do not delete any of the files either. Subagents stay blocked
+   in this project for now.
 4. Move this file to a place outside nib's state folder. Do not change it, and do not move it
    back.
 5. Start nib and list the subagents.

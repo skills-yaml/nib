@@ -2,7 +2,7 @@
 
 State: development
 Primary Feature: build-quality
-Status Rationale: Active test-only follow-up to T124 on 2026-12-28: a stall while a test's child process opens the subagents folder, or while the subagents are listed after the kill, could still fail five tests, and three of them failed when run alone; no product code and no version; independent review and integration remain pending.
+Status Rationale: Active test-only follow-up to T124 on 2026-12-28: a stall while a test's child process opens the subagents folder, or while the subagents are listed after the kill, could still fail five tests, and three of them failed when run alone; no product code and no version; independent review approved 5ab520d; integration remains pending.
 
 ## Problem and Outcome
 
@@ -95,8 +95,8 @@ Rationale: Test limits record no new durable decision.
   CI run 52378305083: Linux 4,953 in both passes, macOS 2,246 and Windows 2,089.
 - **2026-12-28:** On Linux, single-threaded, the 147 delegation tests of the library pass with the change,
   and the changed tests passed in 2 more runs. `task verify`, macOS and Windows have not been run.
-- **2026-12-28:** The independent review injected stalls of 5.3 seconds. While the child process of
-  `fallback_preparation_crash_child` opened the subagents folder, all five tests passed. In the list
+- **2026-12-28:** The independent review injected stalls of 5.3 seconds. While the child process
+  opened the subagents folder, all five tests passed. In the list
   after the kill, three passed; `killed_fallback_preparation_is_reconciled_without_orphans` and
   `killed_planned_intent_precedes_every_spawn_resource_and_reconciles` failed, because they still used
   5 seconds there.
@@ -104,3 +104,5 @@ Rationale: Test limits record no new durable decision.
   the list after the kill, once while the subagents folder is opened and once while old preparations are
   reconciled, both pass with the new limit and fail without it. Before the change, the three tests named
   last in the scope failed when run alone; now each passes alone.
+- **2026-12-28:** The independent review approved `5ab520d`, which contains this change. It is delivered with
+  0.8.5 and adds no version of its own.
