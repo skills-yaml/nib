@@ -147,7 +147,7 @@ pub(crate) fn sweep_owner_lease_artifacts(
     sweep_owner_lease_artifacts_with_timeout_and_guard(
         project_root,
         running_leases,
-        OWNER_LEASE_NAMESPACE_LOCK_TIMEOUT,
+        owner_lease_namespace_timeout(),
         || Ok(()),
     )
 }

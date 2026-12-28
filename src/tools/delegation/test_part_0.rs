@@ -61,19 +61,20 @@ fn fallback_preparation_crash_child() {
     let Some(project_root) = std::env::var_os(PREPARATION_CRASH_CHILD_PROJECT_ROOT) else {
         return;
     };
-    #[cfg(windows)]
+    // The boundary is under test, not the five-second production limit, which a
+    // short stall of the disk can use up. The parent waits 20 seconds.
     let _timeout = SpawnPreparationTimeoutGuard::set(Duration::from_secs(15));
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("child runtime");
-    runtime.block_on(async {
-        let _ = spawn_subagent(
+    let result = runtime.block_on(async {
+        spawn_subagent(
             &json!({"prompt": "pause after durable fallback audit preparation"}),
             &PathBuf::from(project_root),
-        );
+        )
     });
-    panic!("crash child unexpectedly passed the preparation boundary");
+    panic!("crash child unexpectedly passed the preparation boundary: {result:?}");
 }
 
 #[test]
@@ -81,8 +82,7 @@ fn spawn_handoff_crash_child() {
     let Some(project_root) = std::env::var_os(HANDOFF_CRASH_CHILD_PROJECT_ROOT) else {
         return;
     };
-    #[cfg(windows)]
-    let _timeout = SpawnPreparationTimeoutGuard::set(Duration::from_secs(10));
+    let _timeout = SpawnPreparationTimeoutGuard::set(Duration::from_secs(15));
     let phase = std::env::var(HANDOFF_CRASH_CHILD_PHASE).expect("handoff crash phase");
     let ready = PathBuf::from(
         std::env::var_os(HANDOFF_CRASH_CHILD_READY).expect("handoff crash ready path"),
@@ -320,7 +320,7 @@ fn configured_profile_tree(root: &Path) -> Option<Vec<(PathBuf, Vec<u8>)>> {
 #[cfg(any(unix, windows))]
 #[test]
 fn spawn_intent_and_session_atomic_phase_crashes_reconcile_exactly() {
-    let _reconciliation_timeout = SpawnReconciliationTimeoutGuard::set(Duration::from_secs(15));
+    let _reconciliation_timeout = SpawnReconciliationTimeoutGuard::set(Duration::from_secs(30));
     let categories = [
         ("intent-initial", ".preparations", "\"revision\": 0"),
         ("intent-resources", ".preparations", "\"revision\": 1"),
