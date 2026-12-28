@@ -1191,3 +1191,16 @@ Content:
 
 Recorded in `decisions.md` what a timeout of a delegation lock says, and that the offline
 migration has a separate limit for its work. T112 is in `development`.
+
+## 2026-12-28 - T114: a user message after a tool result gets a boundary
+
+- Type: decision
+- Source: T114
+- Confidence: high
+- Review: independent review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` how nib adds a user message after a tool result. T114 is in
+`development`, and T115 records a related open problem in `backlog`.

@@ -1550,18 +1550,11 @@ pub(crate) fn prepare_continue_turn(
                 .get(plan.current_step_index)
                 .map(|step| step.description.clone())
                 .unwrap_or_else(|| "remaining work".to_string());
-            let message_index = session.messages.len();
-            session.messages.push(SessionMessage {
-                index: message_index,
-                role: "user".to_string(),
-                content: format!("Continue with approved plan step: {step}"),
-                timestamp: Some(Utc::now()),
-                attachments: Vec::new(),
-            });
-            session.message_provenance.push(MessageProvenance {
-                message_index,
-                origin: MessageOrigin::RuntimeContinuation,
-            });
+            session.push_user_message(
+                format!("Continue with approved plan step: {step}"),
+                Vec::new(),
+                MessageOrigin::RuntimeContinuation,
+            );
             let event_index = session.events.len();
             append_session_event(
                 session,
@@ -1592,18 +1585,11 @@ pub(crate) fn prepare_user_turn(
         crate::interactive::resolve_path_attachments(project_root, content)?;
     store
         .update_session(session_id, |session| {
-            let message_index = session.messages.len();
-            session.messages.push(SessionMessage {
-                index: message_index,
-                role: "user".to_string(),
-                content: content.clone(),
-                timestamp: Some(Utc::now()),
+            let message_index = session.push_user_message(
+                content.clone(),
                 attachments,
-            });
-            session.message_provenance.push(MessageProvenance {
-                message_index,
-                origin: MessageOrigin::HumanRequest,
-            });
+                MessageOrigin::HumanRequest,
+            );
             session.human_intent.push(HumanIntentRecord {
                 kind: HumanIntentKind::Request,
                 text: content,

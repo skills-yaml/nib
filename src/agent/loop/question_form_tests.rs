@@ -27,7 +27,7 @@ fn form_event<'a>(session: &'a Session, kind: &str) -> &'a SessionEvent {
         .find(|event| event.kind == kind)
         .unwrap()
 }
-fn form_store() -> (tempfile::TempDir, SessionStore, String, String) {
+pub(super) fn form_store() -> (tempfile::TempDir, SessionStore, String, String) {
     let dir = tempdir().expect("form store");
     let store = SessionStore::at_dir(dir.path().join("sessions"));
     let mut session = store.create_session_with_id("form-session");
@@ -38,7 +38,7 @@ fn form_store() -> (tempfile::TempDir, SessionStore, String, String) {
     store.save(&mut session).expect("plan");
     (dir, store, session.id, plan_id)
 }
-fn legacy_question(store: &SessionStore, id: &str, plan: &str) -> ToolInvocationId {
+pub(super) fn legacy_question(store: &SessionStore, id: &str, plan: &str) -> ToolInvocationId {
     let invocation = ToolInvocationId::new();
     store
         .update_session(id, |session| {
@@ -1062,10 +1062,10 @@ impl QuestionHandler for NativeFormHandler {
         self.outcome.clone()
     }
 }
-fn scripted_tool(id: &str, name: &str, arguments: Value) -> Value {
+pub(super) fn scripted_tool(id: &str, name: &str, arguments: Value) -> Value {
     json!({"id":format!("response-{id}"),"status":"completed","output":[{"type":"function_call","status":"completed","call_id":format!("private-{id}"),"name":name,"arguments":arguments.to_string()}]})
 }
-fn scripted_final() -> Value {
+pub(super) fn scripted_final() -> Value {
     json!({"id":"response-final","status":"completed","output":[{"type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"The approved step is complete."}]}]})
 }
 fn read_fixture_request(stream: &mut impl std::io::Read) -> Option<Value> {
@@ -1135,7 +1135,7 @@ fn accept_before(
     }
     None
 }
-fn accept_scripted_form_post(
+pub(super) fn accept_scripted_form_post(
     listener: &std::net::TcpListener,
     deadline: Instant,
 ) -> Option<(std::net::TcpStream, Value)> {
@@ -1151,7 +1151,9 @@ fn accept_scripted_form_post(
     }
     panic!("Responses fixture received too many unrelated requests");
 }
-fn scripted_form_server(responses: Vec<Value>) -> (String, std::sync::mpsc::Receiver<Value>) {
+pub(super) fn scripted_form_server(
+    responses: Vec<Value>,
+) -> (String, std::sync::mpsc::Receiver<Value>) {
     use std::io::Write;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();

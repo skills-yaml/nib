@@ -529,3 +529,49 @@ fn run_database_child(sessions_dir: &Path) {
         other => panic!("unknown database child mode {other}"),
     }
 }
+
+/// T114: sessions that already end with a tool result accept the next prompt
+/// after a reload, in the session database and in JSON files.
+#[test]
+fn a_stored_session_that_ends_with_a_tool_result_accepts_the_next_prompt() {
+    let files = tempfile::tempdir().expect("session files");
+    for directory in [database_sessions_dir(), files.path().join("sessions")] {
+        let store = SessionStore::at_dir(directory.clone());
+        let session = store.create_session();
+        for (role, content) in [
+            ("user", "request"),
+            ("assistant", "intent"),
+            ("tool", "result"),
+        ] {
+            store
+                .try_append_message(&session.id, role, content)
+                .expect("stored message");
+        }
+        assert_eq!(
+            store.database.is_none(),
+            directory.starts_with(files.path())
+        );
+        drop(store);
+
+        let store = SessionStore::at_dir(directory.clone());
+        crate::agent::r#loop::prepare_user_turn(&store, &session.id, "next", files.path())
+            .expect("next prompt");
+        let reloaded = SessionStore::at_dir(directory)
+            .load(&session.id)
+            .expect("reloaded session");
+        assert_eq!(
+            reloaded
+                .messages
+                .iter()
+                .map(|message| (message.role.as_str(), message.content.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("user", "request"),
+                ("assistant", "intent"),
+                ("tool", "result"),
+                ("assistant", r#"{"type":"turn_boundary"}"#),
+                ("user", "next"),
+            ]
+        );
+    }
+}

@@ -755,6 +755,27 @@ async fn subagent_merge_requires_successful_verification_and_preserves_result() 
         assert_eq!(child.messages[0].role, "user");
         assert_eq!(child.message_origin(0), MessageOrigin::ToolOutput);
         assert!(child.human_intent.is_empty());
+        // A child that stopped behind a tool result accepts a message (T114).
+        for (role, content) in [("assistant", "intent"), ("tool", "result")] {
+            child_store
+                .try_append_message("child", role, content)
+                .expect("child message");
+        }
+    }
+    send_message_to_subagent(
+        &json!({"subagent_id": "sub-test", "message": "continue"}),
+        root.path(),
+    )
+    .expect("message after a tool result");
+    {
+        let child_store = SessionStore::for_project(&worktree.path).expect("child session store");
+        let child = child_store.load("child").expect("child session");
+        assert_eq!(child.messages.last().expect("message").content, "continue");
+        assert_eq!(
+            child.message_origin(child.messages.len() - 1),
+            MessageOrigin::ToolOutput
+        );
+        assert!(child.human_intent.is_empty());
     }
 
     let failed = execute_merge(&mut executor, root.path(), "parent", "sub-test", "false").await;

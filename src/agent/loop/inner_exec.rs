@@ -1523,9 +1523,8 @@ match state {
                             let next_step =
                                 next_step.as_deref().unwrap_or("the next approved step");
                             store
-                                .try_append_message_with_origin(
+                                .append_user_message(
                                     session_id,
-                                    "user",
                                     &format!("Continue with approved plan step: {next_step}"),
                                     MessageOrigin::RuntimeContinuation,
                                 )

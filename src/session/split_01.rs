@@ -869,6 +869,45 @@ impl Session {
         Ok(())
     }
 
+    /// Adds a `user` message and returns its index. The role rule does not
+    /// allow `user` directly after `tool`, so a fixed assistant boundary goes
+    /// between them; nothing is added after any other message.
+    pub(crate) fn push_user_message(
+        &mut self,
+        content: String,
+        attachments: Vec<PathAttachment>,
+        origin: MessageOrigin,
+    ) -> usize {
+        if self
+            .messages
+            .last()
+            .is_some_and(|message| message.role == "tool")
+        {
+            self.messages.push(SessionMessage {
+                index: self.messages.len(),
+                role: "assistant".to_string(),
+                content: TURN_BOUNDARY.to_string(),
+                timestamp: Some(Utc::now()),
+                attachments: Vec::new(),
+            });
+        }
+        let index = self.messages.len();
+        self.messages.push(SessionMessage {
+            index,
+            role: "user".to_string(),
+            content,
+            timestamp: Some(Utc::now()),
+            attachments,
+        });
+        if origin != MessageOrigin::Unknown {
+            self.message_provenance.push(MessageProvenance {
+                message_index: index,
+                origin,
+            });
+        }
+        index
+    }
+
     pub fn message_origin(&self, index: usize) -> MessageOrigin {
         self.message_provenance
             .binary_search_by_key(&index, |provenance| provenance.message_index)
@@ -888,6 +927,16 @@ impl Session {
             ) && clarification.plan_id.as_deref() == plan_id
         })
     }
+}
+
+/// The content of the assistant message [`Session::push_user_message`] adds
+/// between a tool result and a user message.
+const TURN_BOUNDARY: &str = r#"{"type":"turn_boundary"}"#;
+
+/// Whether nib wrote this message only to separate a tool result from the next
+/// user message.
+pub(crate) fn is_turn_boundary(message: &SessionMessage) -> bool {
+    message.role == "assistant" && message.content == TURN_BOUNDARY
 }
 
 #[derive(Debug, Error)]

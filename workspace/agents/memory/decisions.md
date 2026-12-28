@@ -1178,3 +1178,20 @@ thread held it, or the work under the lock was too slow, and adds the error of t
 stays fixed. Only the offline migration of old subagent locks has a separate limit for its
 work, 60 seconds after its lock is acquired; waiting for a lock stays at 5 seconds. When its
 time runs out, its receipt stays pending and the next run continues.
+
+## 2026-12-28 - T114: a user message after a tool result gets a boundary
+
+- Type: decision
+- Source: T114
+- Confidence: high
+- Review: independent review before delivery
+- Supersedes: none
+
+Content:
+
+A stored session never has a `user` message directly after a `tool` message, and this rule
+stays, because older versions check it when they load a session. nib code that adds a user
+message uses `Session::push_user_message`. After a tool result it first saves the assistant
+message `{"type":"turn_boundary"}`, in the same write; after any other message it adds
+nothing. The history, the session preview and `/copy` skip this boundary; the model receives
+it.

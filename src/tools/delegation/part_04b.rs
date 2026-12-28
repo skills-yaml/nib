@@ -359,9 +359,8 @@ pub fn send_message_to_subagent(args: &Value, project_root: &Path) -> Result<Val
     validate_record_worktree(&canonical_project_root(project_root)?, &record)?;
     let store = crate::session::SessionStore::for_project(&record.worktree_path)?;
     store
-        .try_append_message_with_origin(
+        .append_user_message(
             &record.child_session_id,
-            "user",
             message,
             crate::session::MessageOrigin::ToolOutput,
         )

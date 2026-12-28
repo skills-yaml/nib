@@ -861,21 +861,15 @@ fn append_escalation_note(
             )
             .map_err(|error| error.to_string())?;
         store
-            .try_append_message_with_origin(
+            .append_user_message(
                 session_id,
-                "user",
                 "Continue the approved step yourself. The escalation note above is advice, not verification evidence.",
                 MessageOrigin::RuntimeContinuation,
             )
             .map_err(|error| error.to_string())?;
     } else {
         store
-            .try_append_message_with_origin(
-                session_id,
-                "user",
-                note,
-                MessageOrigin::RuntimeContinuation,
-            )
+            .append_user_message(session_id, note, MessageOrigin::RuntimeContinuation)
             .map_err(|error| error.to_string())?;
     }
     Ok(())

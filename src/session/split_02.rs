@@ -1521,6 +1521,21 @@ impl SessionStore {
         })
     }
 
+    /// Appends a `user` message, also after a tool result
+    /// (see [`Session::push_user_message`]).
+    pub(crate) fn append_user_message(
+        &self,
+        id: &str,
+        content: &str,
+        origin: MessageOrigin,
+    ) -> Result<(), SessionError> {
+        self.update_or_create_session(id, |session| {
+            validate_message_origin_role("user", origin)?;
+            session.push_user_message(content.to_string(), Vec::new(), origin);
+            Ok(())
+        })
+    }
+
     pub fn record_event(
         &self,
         id: &str,
