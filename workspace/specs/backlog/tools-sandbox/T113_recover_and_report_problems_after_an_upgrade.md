@@ -29,8 +29,12 @@ the user about two problems, or how to solve them.
   the same code, so an interruption there can have the same effect.
 - The text of a release is fixed in `scripts/publish-release.sh`. A release cannot carry a
   notice for users.
+- When a profile's environment file is missing or cannot be opened, `nib doctor` reports the
+  error without the name of the file (`load_env_file` in `src/profile/mod.rs`). The MCP server
+  sends users to `nib doctor` when a profile cannot be loaded. This is not specific to an
+  upgrade.
 
-The user guide describes both problems and the manual steps.
+The user guide describes the first two problems and the manual steps.
 
 **Target outcome:** a user who meets one of these problems learns from nib what happened and
 what to do, and can read about it before the upgrade.
@@ -42,6 +46,7 @@ what to do, and can read about it before the upgrade.
 - `nib doctor` reports jobs that are recorded as running but whose worker is gone, and names
   the command that closes them.
 - The state move warns about jobs of the old version that are recorded as running.
+- `nib doctor` names the environment file that it cannot read.
 - A release can carry a short notice that is reviewed in the repository.
 
 ### Non-Goals
@@ -59,12 +64,13 @@ what to do, and can read about it before the upgrade.
 | AC-3 | Automatic recovery, if added, never replaces newer data and never acts while another process writes. | Tests with a live writer and with changed files, and the recorded proof. |
 | AC-4 | `nib doctor` lists a job whose worker is gone, and does not list a job that still runs. | Tests with an ended and with a live worker. |
 | AC-5 | The state move names running jobs of the old version before it moves their state. | Test with a running job. |
-| AC-6 | A release shows its notice, and a release without one is unchanged. | Tests of the release script. |
+| AC-6 | `nib doctor` names a missing or unreadable environment file of a profile, and never shows its content. | Tests with a missing file and with one that cannot be opened. |
+| AC-7 | A release shows its notice, and a release without one is unchanged. | Tests of the release script. |
 
 ## Affected Areas
 
 `src/daemons/state/dir_atomic.rs`, `src/daemons/workload/`, `src/state_migration.rs`,
-`src/doctor.rs`, `scripts/publish-release.sh`, their tests, and
+`src/doctor.rs`, `src/profile/mod.rs`, `scripts/publish-release.sh`, their tests, and
 `workspace/docs/user/guide.md`.
 
 ## Implementation Plan
@@ -107,3 +113,5 @@ Rationale: This proposal records no durable decision. Reset to pending when deve
 
 - **2026-12-28:** Created in backlog from an upgrade test with published versions. The user
   guide was corrected at the same time. No code change or version reservation.
+- **2026-12-28:** Extended after the security review of `cfcb80f` with the name of the
+  environment file.

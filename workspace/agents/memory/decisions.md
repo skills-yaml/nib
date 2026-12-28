@@ -1160,4 +1160,5 @@ replaced while the folder is read can be missed, and its lease files can then be
 (T109).
 
 The MCP server sends, saves and prints an error only as fixed text or after redaction with the
-configured and profile secrets. If the profile cannot be loaded, it uses fixed text.
+configured and profile secrets, except a configuration error at start (T111). If the profile
+cannot be loaded, it uses fixed text.
