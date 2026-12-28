@@ -1134,4 +1134,5 @@ and never fails because of it. The explanation is shown, not saved. The lease ch
 a lease only while it holds that lease's lock and after it has read the records again: a
 running record keeps its lease files, also one that an interrupted deletion has renamed, and
 so does any record that cannot be read. The order matters, because the nib that creates a
-lease holds its lock until the record is saved.
+lease holds its lock until the record is saved. A rare gap remains: a record that is replaced
+while the folder is read can be missed, and its lease files can then be deleted (T109).

@@ -65,7 +65,7 @@ and explained. nib still never claims a cleanup that it did not prove.
 | --- | --- | --- |
 | AC-1 | The list returns all subagents when one needs recovery, also on repeated calls. | Tests with a missing cleanup lease and with a missing scope record; they fail before the change. |
 | AC-2 | That entry shows `recovery_required`, the subagent's ID, its worktree and its branch. | The same tests. |
-| AC-3 | Its lease files and process record are kept. This also holds for a lease file that an interrupted deletion has renamed, and for a subagent whose record was saved after the list was read. While a record cannot be read, no lease is removed. | The same tests, and tests with a renamed lease, an old list and an unclear record. |
+| AC-3 | Its lease files and process record are kept. This also holds for a lease file that an interrupted deletion has renamed, and for a subagent whose record was saved after the list was read, apart from the rare case under "Known limits". While a record cannot be read, no lease is removed. | The same tests, and tests with a renamed lease, an old list and an unclear record. |
 | AC-4 | `nib_get_status` works for the other subagents. | MCP server test. |
 | AC-5 | Cancelling it still fails, and the error names it and says why. | Cancellation test that also checks its status and files. |
 | AC-6 | A subagent whose nib has ended while cleanup is still running does not break the list. | Test with a held cleanup lease, and one run on Linux with a real subagent before and after the change. |
@@ -164,13 +164,20 @@ and `workspace/docs/user/guide.md`.
   is from reading.
 - **Known limits:**
   - An existing record is replaced in steps, and for a moment only its temporary names exist.
-    The check then keeps all leases. In a very large folder, the system could in theory show
-    neither name if the replacement happens during the reading of the folder. This was not
-    observed.
+    The check then keeps all leases. In rare cases a read of the folder shows neither the
+    record nor its temporary names. In review, one running record was replaced without pause,
+    1,511 times in 60 seconds, in a folder of about 3,000 records, and 1 of 339 reads missed
+    it. A needed lease file is deleted only if, in addition, nobody holds the lease and the
+    record is not in the list read before. See
+    [T109](../../backlog/tools-sandbox/T109_unclear_records_during_the_lease_check.md).
   - A lost subagent can appear without its note in one list, if another process holds its
     lease for a moment.
-  - Unused leases stay while a record cannot be read, while a leftover temporary file is in
-    the records folder, or when reading takes more than half of the check's time.
+  - Unused leases stay while a record cannot be read, or when reading takes more than half of
+    the check's time.
+  - A leftover `.tmp` file in the records folder can stay for good, because it is removed only
+    when the same record is saved again. While it exists, unused leases are not removed. This
+    was reproduced in review with files placed by hand. From reading, the leases grow slowly,
+    and beyond 11,024 entries listing and starting subagents would fail. T109 covers this too.
   - Cancelling such a subagent repeats the check until its time limit, as before.
   - Other damaged records still make the whole list fail, for example a missing anchor file.
   - `updated_at` of such a subagent changes each time it is read, as before.
@@ -196,4 +203,7 @@ files of a running subagent are kept, is recorded in
   version reservation.
 - **2026-12-28:** Moved to development. No version is reserved or applied here.
 - **2026-12-28:** An independent review approved `3ace79b` without blocking findings. Its
-  optional finding about new subagents was corrected afterwards and needs its own review.
+  optional finding about new subagents was corrected afterwards.
+- **2026-12-28:** An independent review approved the correction, `788efd6`, without blocking
+  findings and confirmed the order of the second read. It observed the two remaining limits
+  that T109 records.
