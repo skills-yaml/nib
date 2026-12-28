@@ -2,7 +2,7 @@
 
 State: development
 Primary Feature: tools-sandbox
-Status Rationale: Active implementation on 2026-12-28 after the loss of an ended subagent was reproduced on Linux with real processes; the defect is older than 0.8.4; member of patch 0.8.4 (nib-folder-name-fixes) without another bump; independent data-integrity review and integration remain pending.
+Status Rationale: Active implementation on 2026-12-28 after the loss of an ended subagent was reproduced on Linux with real processes; the defect is older than 0.8.4; member of patch 0.8.4 (nib-folder-name-fixes) without another bump; independent data-integrity review approved 13decd8; an older block after an interrupted start is recorded as T125; integration remains pending.
 
 ## Problem and Outcome
 
@@ -73,7 +73,7 @@ never started.
 | AC-1 | An ended subagent that ran keeps its record, its answer, its worktree with changes that are not committed, and its branch. The preparation file is removed, and listing twice gives the same result. | `a_leftover_preparation_keeps_the_work_of_a_subagent_that_ran`; it fails before the change. |
 | AC-2 | The same holds for a commit on its branch, and the list does not fail. | The same test. |
 | AC-3 | The same holds for an ended record without any proof. | The same test. |
-| AC-4 | A subagent that provably never started is still removed completely. | `a_leftover_preparation_of_a_subagent_that_never_started_is_removed`; it passes before and after. |
+| AC-4 | A subagent whose record still has its handoff and proves that it never started is removed completely, as before. This does not cover a real interrupted start whose record has lost the handoff; see Risks. | `a_leftover_preparation_of_a_subagent_that_never_started_is_removed`; it passes before and after. |
 | AC-5 | Interrupted starts are reconciled as before. | The existing delegation tests, unchanged. |
 | AC-6 | The three cases of the table keep the record, worktree and branch. | Run once with real processes; not part of the test suite, because it depends on timing. |
 | AC-7 | The full gates pass, including macOS and Windows before main delivery. | `task verify` and hosted CI. |
@@ -98,13 +98,26 @@ never started.
 
 ## Risks and Compatibility
 
-- **More is kept:** a subagent that was interrupted or cancelled during its start stays in the
-  list, with its worktree, until the user removes it. Before, it disappeared.
-- **Not covered:** the record itself is missing while the preparation file remains. nib then
-  removes the worktree, as after an interrupted start. From reading, this needs a kill during a
-  change of the record and a leftover preparation file at the same time.
-- **Not covered:** a `running` record whose scope file somebody else deleted, together with a
-  leftover preparation file.
+- **More is kept:** a subagent that was interrupted or cancelled during its start now stays in the
+  list, with its worktree. Before, it disappeared. nib has no command to remove it from the list;
+  that already applies to every failed subagent. nib accepts at most 10,000 records.
+- **Not fixed: an interrupted start can block subagents.** If nib is killed after it saved the
+  `HandoffProven` phase and before the subagent starts, or is paused for more than 5 seconds
+  shortly before that, every later list and start in the project fails. A pause after the launch
+  also led to it once: the subagent's work was kept, but list and start were blocked. This is the
+  same without T124, and no work is lost.
+  - **Repair, tried on Linux:** close nib and move `subagents/.preparations/<id>.json` in nib's
+    state folder of the project to another place. List and start then work.
+  - [T125](../../backlog/tools-sandbox/T125_interrupted_start_blocks_subagents.md) records the messages, the cause and
+    the correction.
+- **Two exceptions still delete work that is not committed, without a warning.** The review built
+  both by hand, each with a leftover preparation file:
+  - **A `running` record without a scope.** From reading, this happens only if somebody changes nib's
+    files, because nib removes a scope only after the ended record is saved.
+  - **A missing record.** While the scope exists, nib refuses to delete once the subagent may have
+    run. From reading, finished work is lost only if somebody deletes the record, or if nib is killed
+    while it replaces the record after the scope is gone. A merge can do such a replacement. With
+    real kills the record was missing at 3 of 39 points, each time before the subagent had started.
 - **Saved data:** no format change. **Rollback:** revert the change.
 
 ## Version Impact
@@ -127,5 +140,20 @@ Rationale: The rule for deciding whether a subagent ran is recorded in
 - **2026-12-28:** On Linux, single-threaded, the 139 delegation tests of the library and the 27
   tests of `tests/delegation.rs` pass. No existing test was changed. `task verify`, macOS and
   Windows have not been run.
+- **2026-12-28:** The independent data-integrity review approved `13decd8`. It repeated the cases on
+  Linux with real processes, a local fake provider and a file that was not committed in each
+  worktree:
+
+  | Case, preparation file left over | Before | After |
+  | --- | --- | --- |
+  | Paused for 7 seconds after the launch; `completed` | everything deleted | kept |
+  | The same with a slow subagent; `cancelled` | deleted in 11 of 11 runs | kept in 10 of 10 |
+  | Killed after the launch; `failed` | deleted at 3 of 4 points; at the fourth the preparation file was already gone | kept at 4 of 4 |
+  | Folder for preparation files read-only | deleted | kept |
+
+  In one more run with a pause after the change, the work was kept but T125 blocked list and start.
+  The review found no other place that takes something missing as proof that nothing ran. It did not
+  cover macOS, Windows or `task verify`.
+- **2026-12-28:** After the review, AC-4 and the Risks were corrected. No code changed.
 - **2026-12-28:** Decision: joins the open 0.8.4 reservation without another bump, because nib must
   not delete finished work without a warning and 0.8.4 is not published yet.

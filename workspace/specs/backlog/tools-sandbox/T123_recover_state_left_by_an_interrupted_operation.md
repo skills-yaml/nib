@@ -42,6 +42,12 @@ renamed and possibly half deleted folder remains. Before
 could also delete the worktree of a subagent that had ended. T124 stops that and names the cases
 that remain.
 
+### Planned together: an interrupted start of any size
+
+[T125](T125_interrupted_start_blocks_subagents.md) records another way in which an interrupted start
+blocks every list and start. It does not depend on the size of the repository, and the direction
+below does not fix it.
+
 ### Rarer leftovers, for a later spec
 
 They need other proofs than a worktree, so they move to their own spec, which is not written yet.
@@ -197,3 +203,4 @@ Rationale: This proposal records no durable decision. Reset to pending when deve
 - **2026-12-28:** Planning recorded the direction, the conditions for a deletion and the open
   decisions D1 to D3, and moved the rarer leftovers to a later spec. T124 corrects the loss of work
   that was found during this planning.
+- **2026-12-28:** The review of T124 found a second block after an interrupted start, recorded as T125.
