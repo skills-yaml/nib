@@ -222,6 +222,10 @@ in `src/daemons/state/test_part_0.rs`, `src/tools/delegation/test_part_3.rs` and
   - It is older than this change, and existing tests require that such a folder is kept. 0.8.4 ships
     with it, and [T123](../../backlog/tools-sandbox/T123_recover_state_left_by_an_interrupted_operation.md)
     follows next.
+- **Second known block, also older and not fixed: an interrupted start.** If nib is killed or paused at
+  the end of a subagent start, every later list and start in the project fails until one file is
+  moved by hand. It does not depend on the size of the repository. 0.8.4 ships with it too, and
+  [T125](../../backlog/tools-sandbox/T125_interrupted_start_blocks_subagents.md) records it.
 - **An expired limit while a state file is deleted:** `remove_file_if_matches_with_guard`
   (`src/daemons/state/split_00.rs`) renames the file before it removes it, and the renamed file can
   remain. From reading in the review, owner leases, subagent records, preparation files, session
