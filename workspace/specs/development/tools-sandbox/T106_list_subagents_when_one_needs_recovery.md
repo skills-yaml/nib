@@ -2,7 +2,7 @@
 
 State: development
 Primary Feature: tools-sandbox
-Status Rationale: Active implementation on 2026-12-28; observed on Linux and older than T103; member of patch 0.8.4 (nib-folder-name-fixes), applied once with T105; independent review and integration remain pending.
+Status Rationale: Active implementation on 2026-12-28; observed on Linux and older than T103; member of patch 0.8.4 (nib-folder-name-fixes), applied once with T105; independent review approved `3ace79b` and `788efd6`; the combined review with T105 at `c1b18de` requested one change; its re-review and integration remain pending.
 
 ## Problem and Outcome
 
@@ -82,7 +82,7 @@ tests.
   `dead_anchor_only_record_without_process_scope_requires_recovery` list a subagent without a
   cleanup lease and one without a scope record.
 - **AC-2: met on Linux.** The same tests check the outcome, the ID, the worktree and the
-  branch, and that the explanation is not saved.
+  branch, and that the explanation is not saved in the subagent record.
 - **AC-3: met on Linux**, apart from the rare case under "Known limits". The same tests, and
   `listing_keeps_every_lease_file_of_a_subagent_that_needs_recovery`,
   `a_renamed_lease_file_of_a_live_subagent_is_kept`,
@@ -126,12 +126,22 @@ Recorded 2026-12-28 on Linux, before review:
   a subagent's entry as final. The MCP server takes success from the tool call, the task
   manager is updated from `status` and the saved record, and the TUI has no reader for the
   field. The model reads the entry as text.
+- **Errors of the MCP server,** after the combined review: in a project folder whose name
+  contains a configured secret, tests cancel a subagent that needs recovery, let a
+  cancellation reach its time limit, prevent the audit session from being created, and use a
+  changed profile and a profile that cannot be loaded. The secret comes from the provider
+  configuration or from the profile environment. The tests pass with the change: the saved
+  event and the responses contain no secret and still give the reason, except for a profile
+  that cannot be loaded, where the text is fixed. They failed before it; the test with a
+  changed profile was added later and failed when redaction was switched off
+  (`src/integrations/mcp_server/public_text_tests.rs`).
 
 ## Affected Areas
 
 `src/tools/delegation/part_05.rs` (list, lease check, displayed record),
-`src/tools/delegation/part_06.rs` (cancellation error), the delegation and MCP server tests,
-and `workspace/docs/user/guide.md`.
+`src/tools/delegation/part_06.rs` (cancellation error), `src/integrations/mcp_server/` and
+`src/tools/executor/split_01.rs` (redaction of errors), the delegation, executor and MCP
+server tests, and `workspace/docs/user/guide.md`.
 
 ## Implementation Plan
 
@@ -140,8 +150,8 @@ and `workspace/docs/user/guide.md`.
 2. Let the lease check keep every lease file of a running subagent and return its lease
    instead of failing. Its other errors stay. Before it deletes a lease, and while it holds
    that lease's lock, it reads the records again.
-3. Explain the state in the list entry and in the cancellation error. This text is shown, not
-   saved.
+3. Explain the state in the list entry and in the cancellation error. This text is shown and
+   not saved in the subagent record.
 4. Obtain independent review and run the final gates.
 
 ## Validation Gates
@@ -157,7 +167,8 @@ and `workspace/docs/user/guide.md`.
 - **External MCP clients:** `error` may now be filled for a running subagent. A client that treats any
   `error` as final could misread it.
 - **Text only:** the state of a subagent is still `status` and `result.outcome`. `error`
-  explains it and is not saved.
+  explains it and is not saved in the subagent record. When an MCP client cancels such a
+  subagent, the session keeps the explanation, redacted.
 - **Order of the second read:** a nib creates a lease under the lock that the lease check
   also holds, locks the lease at once, and keeps it locked until the record is saved. So
   when the check holds a lease's lock, no first record that names it can still follow. This
@@ -208,3 +219,7 @@ files of a running subagent are kept, is recorded in
   findings and confirmed the order of the second read. It observed the two remaining limits
   that T109 records.
 - **2026-12-28:** Combined with T105 and added to its 0.8.4 reservation without another bump.
+- **2026-12-28:** The combined review of T105 and T106 at `c1b18de` requested one change: the
+  MCP server saved and returned cancellation errors without redaction. The route is older than
+  this task. [T111](../../backlog/tools-sandbox/T111_redact_errors_in_state_files_and_on_stderr.md)
+  records the places that remain.

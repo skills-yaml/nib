@@ -2,7 +2,7 @@
 
 State: development
 Primary Feature: agent-runtime
-Status Rationale: Active implementation on 2026-12-28 after the defect was reproduced in a separate worktree and in place; patch 0.8.4 (nib-folder-name-fixes) applied once; independent review and integration remain pending.
+Status Rationale: Active implementation on 2026-12-28 after the defect was reproduced in a separate worktree and in place; patch 0.8.4 (nib-folder-name-fixes) applied once; independent security review approved `ec0b24c`; the combined review with T106 at `c1b18de` requested one change; its re-review and integration remain pending.
 
 ## Problem and Outcome
 
@@ -94,6 +94,11 @@ Recorded 2026-12-28 on Linux, before review:
   during a run and a new worktree. The errors of automatic maintenance (tested) and of a
   background task that does not start (not tested) are redacted too. A passed `grep` check
   in such a folder is also refused.
+  Work on the combined review with T106 found one more by reading: when nib could not record
+  that a tool call was attempted, the error was returned and saved without redaction. `ToolExecutor::execute`
+  now redacts every result, also when the call ends before the tool runs.
+  `an_attempt_that_cannot_be_recorded_hides_a_configured_secret` failed before this change
+  and passes with it.
 - **AC-6:** a check or a change record with a redacted folder makes the check stale, or
   makes it cover the whole folder.
 
@@ -156,3 +161,7 @@ Rationale: The rule for saving a real folder path is recorded in
 - **2026-12-28:** Security review of `bef7276` requested one change: errors about project
   instructions saved the project path. AC-5 now says what it covers, and T108 was created for
   the errors of timers.
+- **2026-12-28:** The security review of `bef7276` requested one change. The revision
+  `ec0b24c` was approved.
+- **2026-12-28:** The combined review of T105 and T106 at `c1b18de` requested one change. For
+  T105 it adds the redaction of errors that end a tool call before the tool runs.

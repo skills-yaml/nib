@@ -1150,9 +1150,14 @@ Content:
 
 A running subagent whose owner lease nobody holds is a valid state: nib was killed, and
 cleanup is still running or cannot be proved. Listing explains it in that subagent's entry
-and never fails because of it. The explanation is shown, not saved. The lease check deletes
-a lease only while it holds that lease's lock and after it has read the records again: a
-running record keeps its lease files, also one that an interrupted deletion has renamed, and
-so does any record that cannot be read. The order matters, because the nib that creates a
-lease holds its lock until the record is saved. A rare gap remains: a record that is replaced
-while the folder is read can be missed, and its lease files can then be deleted (T109).
+and never fails because of it. The explanation is shown and not saved in the subagent
+record. When an MCP client cancels such a subagent, the session keeps it, redacted. The lease
+check deletes a lease only while it holds that lease's lock and after it has read the records
+again: a running record keeps its lease files, also one that an interrupted deletion has
+renamed, and so does any record that cannot be read. The order matters, because the nib that
+creates a lease holds its lock until the record is saved. A rare gap remains: a record that is
+replaced while the folder is read can be missed, and its lease files can then be deleted
+(T109).
+
+The MCP server sends, saves and prints an error only as fixed text or after redaction with the
+configured and profile secrets. If the profile cannot be loaded, it uses fixed text.

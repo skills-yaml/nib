@@ -153,15 +153,6 @@ pub(crate) fn validate_mcp_tool_arguments(
     }
 }
 
-pub(crate) fn safe_mcp_validation_error(error: &str, sensitive_values: &[String]) -> String {
-    crate::interactive::bounded_public_text(
-        error,
-        sensitive_values,
-        MAX_MCP_VALIDATION_ERROR_BYTES,
-        false,
-    )
-}
-
 pub(crate) async fn call_tool(
     project_root: &Path,
     config: &NibConfig,
@@ -180,6 +171,7 @@ pub(crate) async fn call_tool(
             .as_deref()
             .expect("nib_get_status schema requires a session id");
         if let Err(error) = config.validate_public_session_id(session_id) {
+            let error = McpRedactor::config_only(config).text(&error);
             return (invalid_tool_result(&requested_name, error), None);
         }
     }
@@ -187,9 +179,11 @@ pub(crate) async fn call_tool(
         Ok(runtime) => runtime,
         Err(error) => return (invalid_tool_result(&requested_name, error), None),
     };
+    let redactor = McpRedactor::new(config, &runtime.environment);
     let audit_session_id = uuid::Uuid::new_v4().to_string();
     let cancellation_audit = Arc::new(McpCancellationAuditState {
         session_store: runtime.session_store.clone(),
+        redactor: redactor.clone(),
         session_id: audit_session_id.clone(),
         tool_name: requested_name.clone(),
         cancellation_id: uuid::Uuid::new_v4().to_string(),
@@ -214,7 +208,7 @@ pub(crate) async fn call_tool(
             return (
                 invalid_tool_result(
                     &requested_name,
-                    format!("failed to create MCP audit session: {error}"),
+                    redactor.text(&format!("failed to create MCP audit session: {error}")),
                 ),
                 Some(cancellation_audit_guard),
             )
@@ -283,27 +277,33 @@ pub(crate) fn run_mcp_session_io<T>(operation: impl FnOnce() -> T) -> T {
     }
 }
 
+/// Without the profile its secrets are unknown, so the cause is not given.
+pub(crate) const PROFILE_LOAD_ERROR: &str =
+    "the nib profile of this project could not be loaded; run \"nib doctor\" in the project folder";
+
 pub(crate) fn resolve_mcp_runtime(
     project_root: &Path,
     config: &NibConfig,
-) -> Result<McpRuntime, String> {
+) -> Result<McpRuntime, PublicText> {
     let profiles = crate::profile::ProfileRegistry::load(project_root, &config.profiles)
-        .map_err(|error| error.to_string())?;
+        .map_err(|_| PublicText::from(PROFILE_LOAD_ERROR))?;
     let profile = profiles
         .for_workspace(project_root)
         .unwrap_or_else(|| profiles.default_profile());
+    let redactor = McpRedactor::new(config, profile.custom_env());
     profile
         .ensure_state_dirs()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| redactor.text(&error.to_string()))?;
 
-    let session_store = SessionStore::for_project(project_root)?
+    let session_store = SessionStore::for_project(project_root)
+        .map_err(|error| redactor.text(&error))?
         .with_lock_timeout(MCP_CANCELLATION_AUDIT_LOCK_TIMEOUT);
     if session_store.sessions_dir() != profile.sessions_dir() {
-        return Err(format!(
+        return Err(redactor.text(&format!(
             "selected profile changed while initializing MCP runtime: expected {}, got {}",
             profile.sessions_dir().display(),
             session_store.sessions_dir().display()
-        ));
+        )));
     }
 
     Ok(McpRuntime {
@@ -313,13 +313,13 @@ pub(crate) fn resolve_mcp_runtime(
     })
 }
 
-pub(crate) fn invalid_tool_result(tool_name: &str, error: impl Into<String>) -> ToolResult {
+pub(crate) fn invalid_tool_result(tool_name: &str, error: impl Into<PublicText>) -> ToolResult {
     ToolResult {
         invocation_id: crate::tools::ToolInvocationId::new(),
         tool_name: tool_name.to_string(),
         success: false,
         output: None,
-        error: Some(error.into()),
+        error: Some(String::from(error.into())),
         duration_seconds: 0.0,
         approval_granted: false,
         approval_source: Some("validation".to_string()),
@@ -401,10 +401,10 @@ pub(crate) fn rpc_result(id: Value, result: Value) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "result": result})
 }
 
-pub(crate) fn rpc_error(id: Value, code: i64, message: impl Into<String>) -> Value {
+pub(crate) fn rpc_error(id: Value, code: i64, message: impl Into<PublicText>) -> Value {
     json!({
         "jsonrpc": "2.0",
         "id": id,
-        "error": {"code": code, "message": message.into()}
+        "error": {"code": code, "message": String::from(message.into())}
     })
 }

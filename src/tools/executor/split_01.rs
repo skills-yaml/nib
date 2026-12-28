@@ -300,7 +300,19 @@ impl ToolExecutor {
         result
     }
 
-    pub async fn execute(&mut self, mut call: ToolCall, session_id: Option<&str>) -> ToolResult {
+    /// Runs one tool call. Every result is redacted here, also when the call
+    /// ends before the tool runs.
+    pub async fn execute(&mut self, call: ToolCall, session_id: Option<&str>) -> ToolResult {
+        let mut result = self.execute_in_session(call, session_id).await;
+        self.sanitize_tool_result(&mut result);
+        result
+    }
+
+    async fn execute_in_session(
+        &mut self,
+        mut call: ToolCall,
+        session_id: Option<&str>,
+    ) -> ToolResult {
         let question_outcome_admitted = self.question_outcome_invocation.take()
             == Some(call.invocation_id)
             && call.tool_name == "ask_question";

@@ -16,9 +16,11 @@ use tokio::io::{AsyncBufRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, Notify};
 use tokio::task::JoinHandle;
 
+mod public_text;
 mod split_00;
 mod split_01;
 
+pub(crate) use public_text::{McpRedactor, PublicText};
 pub(crate) use split_00::*;
 pub(crate) use split_01::*;
 

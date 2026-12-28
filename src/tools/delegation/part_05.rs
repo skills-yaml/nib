@@ -469,7 +469,7 @@ pub(crate) fn get_subagent_record_internal(
     Ok(record)
 }
 
-/// Explains a subagent that nib cannot recover by itself. Shown, never saved.
+/// Explains a subagent that nib cannot recover by itself. Never saved in its record.
 pub(crate) fn recovery_message(record: &SubagentRecord) -> Option<String> {
     let outcome = record.result.as_ref()?.get("outcome")?;
     (record.status == "running" && outcome == "recovery_required").then(|| {

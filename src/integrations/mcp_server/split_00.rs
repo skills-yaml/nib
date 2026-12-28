@@ -167,7 +167,7 @@ pub(crate) enum RequestLifecycle {
     CancelRequested,
     Reconciling { generation: u64 },
     Completed(Option<Value>),
-    CancellationFailed { response: Value, error: String },
+    CancellationFailed { response: Value, error: PublicText },
     Cancelled,
 }
 
@@ -176,13 +176,17 @@ pub(crate) type SharedRequestLifecycle = Arc<StdMutex<RequestLifecycle>>;
 pub(crate) enum CancellationOutcome {
     Completed,
     Cancelled,
-    Failed(String),
+    Failed(PublicText),
 }
 
 pub(crate) enum SubagentCancellationOutcome {
     Cancelled(Value),
     Terminal,
-    Unresolved { details: Value, error: String },
+    /// Raw text: `finish_started_subagent_reconciliation` redacts it.
+    Unresolved {
+        details: Value,
+        error: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -215,6 +219,7 @@ pub(crate) struct PreparedToolCall {
 
 pub(crate) struct McpCancellationAuditState {
     pub(crate) session_store: SessionStore,
+    pub(crate) redactor: McpRedactor,
     pub(crate) session_id: String,
     pub(crate) tool_name: String,
     pub(crate) cancellation_id: String,
@@ -285,11 +290,11 @@ impl HandledRequest {
         }
     }
 
-    pub(crate) fn finalize_cancellation_audit(&mut self, details: Value) -> Result<(), String> {
+    pub(crate) fn finalize_cancellation_audit(&mut self, details: Value) -> Result<(), PublicText> {
         let audit = self
             .cancellation_audit
             .as_mut()
-            .ok_or_else(|| "MCP cancellation audit was not initialized".to_string())?;
+            .ok_or("MCP cancellation audit was not initialized")?;
         let result = audit.state.finalize_cancelled(details);
         audit.armed = false;
         result
@@ -307,7 +312,7 @@ impl McpCancellationAuditState {
         }
     }
 
-    pub(crate) fn finalize_cancelled(&self, details: Value) -> Result<(), String> {
+    pub(crate) fn finalize_cancelled(&self, details: Value) -> Result<(), PublicText> {
         self.finalize_cancelled_until(
             details,
             std::time::Instant::now() + MCP_CANCELLATION_AUDIT_LOCK_TIMEOUT,
@@ -318,7 +323,7 @@ impl McpCancellationAuditState {
         &self,
         details: Value,
         deadline: std::time::Instant,
-    ) -> Result<(), String> {
+    ) -> Result<(), PublicText> {
         self.finalize_cancelled_until_owned(
             details,
             deadline,
@@ -331,14 +336,15 @@ impl McpCancellationAuditState {
         details: Value,
         deadline: std::time::Instant,
         owner: McpCancellationAuditStatus,
-    ) -> Result<(), String> {
+    ) -> Result<(), PublicText> {
         debug_assert!(matches!(
             owner,
             McpCancellationAuditStatus::CancellationOwned
                 | McpCancellationAuditStatus::FallbackOwned
         ));
-        let details = self.with_cancellation_id(details);
-        let mut last_error = None;
+        // Redacted first: the ID identifies a saved event and stays as it is.
+        let details = self.with_cancellation_id(self.redactor.value(details));
+        let mut last_error: Option<PublicText> = None;
         for _ in 0..2 {
             let mut status = self
                 .status
@@ -347,17 +353,14 @@ impl McpCancellationAuditState {
             match *status {
                 McpCancellationAuditStatus::Cancelled => return Ok(()),
                 McpCancellationAuditStatus::Completed => {
-                    return Err(
-                        "MCP request already completed before cancellation audit".to_string()
-                    )
+                    return Err("MCP request already completed before cancellation audit".into())
                 }
                 McpCancellationAuditStatus::Pending => *status = owner,
                 current if current == owner => {}
                 McpCancellationAuditStatus::CancellationOwned
                 | McpCancellationAuditStatus::FallbackOwned => {
                     return Err(
-                        "MCP cancellation audit is owned by another reconciliation path"
-                            .to_string(),
+                        "MCP cancellation audit is owned by another reconciliation path".into(),
                     )
                 }
             }
@@ -371,7 +374,7 @@ impl McpCancellationAuditState {
                 )
                 .is_ok()
             {
-                last_error = Some("injected MCP cancellation audit write failure".to_string());
+                last_error = Some("injected MCP cancellation audit write failure".into());
                 continue;
             }
             let write_result = self.record_cancellation_event_once(&details, deadline);
@@ -389,7 +392,7 @@ impl McpCancellationAuditState {
                             .is_ok()
                     {
                         last_error =
-                            Some("injected post-commit MCP cancellation audit failure".to_string());
+                            Some("injected post-commit MCP cancellation audit failure".into());
                         if self.authoritative_event_exists(deadline)? {
                             *status = McpCancellationAuditStatus::Cancelled;
                             return Ok(());
@@ -408,13 +411,12 @@ impl McpCancellationAuditState {
                 }
             }
         }
-        Err(format!(
-            "failed to persist MCP cancellation audit: {}",
-            last_error.unwrap_or_else(|| "unknown persistence failure".to_string())
-        ))
+        Err(last_error
+            .unwrap_or_else(|| "unknown persistence failure".into())
+            .prefixed("failed to persist MCP cancellation audit: "))
     }
 
-    pub(crate) fn claim_cancellation(&self) -> Result<(), String> {
+    pub(crate) fn claim_cancellation(&self) -> Result<(), PublicText> {
         let mut status = self
             .status
             .lock()
@@ -427,10 +429,10 @@ impl McpCancellationAuditState {
             McpCancellationAuditStatus::CancellationOwned
             | McpCancellationAuditStatus::Cancelled => Ok(()),
             McpCancellationAuditStatus::FallbackOwned => {
-                Err("MCP cancellation audit fallback already owns reconciliation".to_string())
+                Err("MCP cancellation audit fallback already owns reconciliation".into())
             }
             McpCancellationAuditStatus::Completed => {
-                Err("MCP request already completed before cancellation audit ownership".to_string())
+                Err("MCP request already completed before cancellation audit ownership".into())
             }
         }
     }
@@ -447,7 +449,7 @@ impl McpCancellationAuditState {
         true
     }
 
-    pub(crate) fn finalize_fallback(&self, details: Value) -> Result<(), String> {
+    pub(crate) fn finalize_fallback(&self, details: Value) -> Result<(), PublicText> {
         self.finalize_cancelled_until_owned(
             details,
             std::time::Instant::now() + MCP_CANCELLATION_AUDIT_LOCK_TIMEOUT,
@@ -475,7 +477,7 @@ impl McpCancellationAuditState {
         &self,
         details: &Value,
         deadline: std::time::Instant,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, PublicText> {
         let cancellation_id = self.cancellation_id.clone();
         self.session_store
             .update_or_create_session_with_deadline(&self.session_id, deadline, |session| {
@@ -494,26 +496,26 @@ impl McpCancellationAuditState {
                 });
                 Ok(true)
             })
-            .map_err(|error| error.to_string())
+            .map_err(|error| self.redactor.text(&error.to_string()))
     }
 
     pub(crate) fn authoritative_event_exists(
         &self,
         deadline: std::time::Instant,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, PublicText> {
         self.session_store
             .load_result_with_deadline(&self.session_id, deadline)
             .map_err(|error| {
-                format!(
+                self.redactor.text(&format!(
                     "failed to reread MCP cancellation audit session {}: {error}",
                     self.session_id
-                )
+                ))
             })?
             .ok_or_else(|| {
-                format!(
+                self.redactor.text(&format!(
                     "MCP cancellation audit session {} disappeared",
                     self.session_id
-                )
+                ))
             })
             .map(|session| {
                 session.events.iter().any(|event| {
@@ -563,6 +565,12 @@ impl CancellationAuditSlot {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
+
+    /// `text` redacted, or `fixed` while no audit state knows the secrets.
+    pub(crate) fn public_text(&self, text: &str, fixed: &'static str) -> PublicText {
+        self.get()
+            .map_or_else(|| fixed.into(), |state| state.redactor.text(text))
+    }
 }
 
 pub(crate) fn finalize_cancellation_audit_slot(
@@ -570,11 +578,11 @@ pub(crate) fn finalize_cancellation_audit_slot(
     required: bool,
     details: Value,
     deadline: std::time::Instant,
-) -> Result<(), String> {
+) -> Result<(), PublicText> {
     let audit = slot.get();
     match audit {
         Some(audit) => audit.finalize_cancelled_until(details, deadline),
-        None if required => Err("MCP cancellation audit was not initialized".to_string()),
+        None if required => Err("MCP cancellation audit was not initialized".into()),
         None => Ok(()),
     }
 }
@@ -582,11 +590,11 @@ pub(crate) fn finalize_cancellation_audit_slot(
 pub(crate) fn claim_cancellation_audit_slot(
     slot: &SharedCancellationAuditSlot,
     required: bool,
-) -> Result<(), String> {
+) -> Result<(), PublicText> {
     let audit = slot.get();
     match audit {
         Some(audit) => audit.claim_cancellation(),
-        None if required => Err("MCP cancellation audit was not initialized".to_string()),
+        None if required => Err("MCP cancellation audit was not initialized".into()),
         None => Ok(()),
     }
 }
@@ -596,12 +604,18 @@ pub(crate) async fn finalize_cancellation_audit_slot_blocking(
     required: bool,
     details: Value,
     deadline: std::time::Instant,
-) -> Result<(), String> {
+) -> Result<(), PublicText> {
+    let worker_slot = Arc::clone(&slot);
     tokio::task::spawn_blocking(move || {
-        finalize_cancellation_audit_slot(&slot, required, details, deadline)
+        finalize_cancellation_audit_slot(&worker_slot, required, details, deadline)
     })
     .await
-    .map_err(|error| format!("MCP cancellation audit worker failed: {error}"))?
+    .map_err(|error| {
+        slot.public_text(
+            &format!("MCP cancellation audit worker failed: {error}"),
+            "MCP cancellation audit worker failed",
+        )
+    })?
 }
 
 pub(crate) fn cancellation_audit_tool_name(slot: &SharedCancellationAuditSlot) -> Option<String> {
@@ -764,7 +778,8 @@ where
                         let response = rpc_error(
                             Value::Null,
                             -32700,
-                            format!("Parse error: {error}"),
+                            McpRedactor::config_only(&config)
+                                .text(&format!("Parse error: {error}")),
                         );
                         if let Err(error) = queue_response(
                             response_writer.sender(),
@@ -1253,7 +1268,7 @@ pub(crate) fn finish_started_subagent_reconciliation(
             match handled.finalize_cancellation_audit(details) {
                 Ok(()) => RequestLifecycle::Cancelled,
                 Err(error) => {
-                    let error = format!("MCP cancellation audit failed: {error}");
+                    let error = error.prefixed("MCP cancellation audit failed: ");
                     RequestLifecycle::CancellationFailed {
                         response: rpc_error(response_id, -32603, error.clone()),
                         error,
@@ -1262,11 +1277,13 @@ pub(crate) fn finish_started_subagent_reconciliation(
             }
         }
         SubagentCancellationOutcome::Unresolved { details, error } => {
+            let error = handled.cancellation_audit.as_ref().map_or_else(
+                || "subagent cancellation could not be confirmed".into(),
+                |audit| audit.state.redactor.text(&error),
+            );
             let error = match handled.finalize_cancellation_audit(details) {
                 Ok(()) => error,
-                Err(audit_error) => {
-                    format!("{error}; MCP cancellation audit failed: {audit_error}")
-                }
+                Err(audit_error) => error.join("; MCP cancellation audit failed: ", &audit_error),
             };
             RequestLifecycle::CancellationFailed {
                 response: rpc_error(response_id, -32603, error.clone()),
@@ -1473,7 +1490,7 @@ pub(crate) fn cancellation_outcome(lifecycle: &SharedRequestLifecycle) -> Cancel
         RequestLifecycle::Running
         | RequestLifecycle::CancelRequested
         | RequestLifecycle::Reconciling { .. } => CancellationOutcome::Failed(
-            "MCP request task ended without a reconciled outcome".to_string(),
+            "MCP request task ended without a reconciled outcome".into(),
         ),
     }
 }
@@ -1630,11 +1647,14 @@ pub(crate) async fn cancel_active_request(mut request: ActiveRequest) -> Cancell
         RequestLifecycle::Reconciling { generation } if *generation == request.generation
     ) {
         *lifecycle = if effect_unknown {
-            let mut error = format!(
-                "cancellation interrupted effectful tool '{tool_name}' after dispatch; effect state is unknown"
+            let mut error = request.cancellation_audit.public_text(
+                &format!(
+                    "cancellation interrupted effectful tool '{tool_name}' after dispatch; effect state is unknown"
+                ),
+                "cancellation interrupted an effectful tool after dispatch; effect state is unknown",
             );
             if let Err(audit_error) = audit_result {
-                error.push_str(&format!("; MCP cancellation audit failed: {audit_error}"));
+                error = error.join("; MCP cancellation audit failed: ", &audit_error);
             }
             RequestLifecycle::CancellationFailed {
                 response: rpc_error(request.id.clone(), -32603, error.clone()),
@@ -1644,7 +1664,7 @@ pub(crate) async fn cancel_active_request(mut request: ActiveRequest) -> Cancell
             match audit_result {
                 Ok(()) => RequestLifecycle::Cancelled,
                 Err(error) => {
-                    let error = format!("MCP cancellation audit failed: {error}");
+                    let error = error.prefixed("MCP cancellation audit failed: ");
                     RequestLifecycle::CancellationFailed {
                         response: rpc_error(request.id.clone(), -32603, error.clone()),
                         error,
@@ -1681,9 +1701,12 @@ pub(crate) async fn join_or_handoff_subagent_request(
                     );
                 }
             });
-            CancellationOutcome::Failed(format!(
-                "MCP subagent request {request_id} did not stop within {} seconds; durable cancellation reconciliation was handed off",
-                MCP_SUBAGENT_SHUTDOWN_HANDOFF_TIMEOUT.as_secs_f64()
+            CancellationOutcome::Failed(request.cancellation_audit.public_text(
+                &format!(
+                    "MCP subagent request {request_id} did not stop within {} seconds; durable cancellation reconciliation was handed off",
+                    MCP_SUBAGENT_SHUTDOWN_HANDOFF_TIMEOUT.as_secs_f64()
+                ),
+                "MCP subagent request did not stop in time; durable cancellation reconciliation was handed off",
             ))
         }
     }
@@ -1708,9 +1731,12 @@ pub(crate) async fn cancel_all_requests(
                 ActiveTaskKind::Execution => cancel_active_request(request).await,
                 ActiveTaskKind::Cancellation => match request.task.await {
                     Ok(()) => cancellation_outcome(&request.lifecycle),
-                    Err(error) => CancellationOutcome::Failed(format!(
-                        "MCP cancellation reconciliation task failed: {error}"
-                    )),
+                    Err(error) => {
+                        CancellationOutcome::Failed(request.cancellation_audit.public_text(
+                            &format!("MCP cancellation reconciliation task failed: {error}"),
+                            "MCP cancellation reconciliation task failed",
+                        ))
+                    }
                 },
             }
         });
@@ -1720,12 +1746,10 @@ pub(crate) async fn cancel_all_requests(
     while let Some(joined) = cancellations.join_next().await {
         let outcome = match joined {
             Ok(outcome) => outcome,
-            Err(error) => CancellationOutcome::Failed(format!(
-                "MCP shutdown cancellation task failed: {error}"
-            )),
+            Err(_) => CancellationOutcome::Failed("MCP shutdown cancellation task failed".into()),
         };
         if let CancellationOutcome::Failed(error) = outcome {
-            failures.push(error);
+            failures.push(String::from(error));
         }
     }
     if failures.is_empty() {
@@ -1768,12 +1792,12 @@ pub(crate) fn queue_response(
 pub(crate) fn bounded_response_frame(response: &Value) -> Result<Vec<u8>, String> {
     match encode_json_line(response) {
         Ok(frame) => Ok(frame),
-        Err(error) => {
+        Err(_) => {
             let id = response.get("id").cloned().unwrap_or(Value::Null);
             encode_json_line(&rpc_error(
                 id,
                 -32603,
-                format!("MCP response exceeds the bounded stdio frame: {error}"),
+                "MCP response exceeds the bounded stdio frame",
             ))
             .map_err(|fallback_error| {
                 format!("failed to encode bounded MCP error response: {fallback_error}")
@@ -1828,7 +1852,7 @@ pub(crate) async fn handle_request_with_cancellation(
     }
 
     let params = request.get("params").cloned().unwrap_or_else(|| json!({}));
-    let public_sensitive_values = config.public_session_sensitive_values();
+    let redactor = McpRedactor::config_only(config);
     let mut cancellation_audit = None;
     let response = Some(match method {
         "initialize" => rpc_result(
@@ -1858,17 +1882,9 @@ pub(crate) async fn handle_request_with_cancellation(
                     cancellation_audit = audit;
                     rpc_result(id, tool_result_content(result))
                 }
-                Err(error) => rpc_error(
-                    id,
-                    -32602,
-                    safe_mcp_validation_error(&error, &public_sensitive_values),
-                ),
+                Err(error) => rpc_error(id, -32602, redactor.validation_error(&error)),
             },
-            Err(error) => rpc_error(
-                id,
-                -32602,
-                safe_mcp_validation_error(&error, &public_sensitive_values),
-            ),
+            Err(error) => rpc_error(id, -32602, redactor.validation_error(&error)),
         },
         _ => rpc_error(id, -32601, "Method not found"),
     });

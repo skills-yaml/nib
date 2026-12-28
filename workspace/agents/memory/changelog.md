@@ -1163,7 +1163,8 @@ Recorded in `decisions.md` when the real folder of a plan check is saved. T105 i
 Content:
 
 Recorded in `decisions.md` how the subagent list treats a subagent that no running nib
-manages, and which lease files are kept. T106 is in `development`.
+manages, which lease files are kept, and how the MCP server redacts its errors. T106 is in
+`development`.
 
 ## 2026-12-28 - Seven specifications moved to done on main delivery of 0.8.3
 

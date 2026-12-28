@@ -5,9 +5,9 @@ Primary Feature: tools-sandbox
 
 ## Problem and Outcome
 
-When a timer cannot be created, nib saves the error in the session without redaction. The error can contain the path of nib's state folder, which
-includes the name of the project folder. If that name contains a configured secret, the
-secret is saved with it.
+When a timer cannot be created, nib saves the error in the session without redaction. The
+error can contain the path of nib's state folder, which includes the name of the project
+folder. If that name contains a configured secret, the secret is saved with it.
 
 **From reading at `bef7276`, not observed:**
 

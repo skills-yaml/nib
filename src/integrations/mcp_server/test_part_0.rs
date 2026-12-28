@@ -751,7 +751,7 @@ async fn shutdown_joins_requests_and_propagates_cancellation_failure() {
             task_kind: ActiveTaskKind::Execution,
             lifecycle: Arc::new(StdMutex::new(RequestLifecycle::CancellationFailed {
                 response: rpc_error(json!("shutdown"), -32603, "audit failed"),
-                error: "audit failed".to_string(),
+                error: "audit failed".into(),
             })),
             cancellation_class: RequestCancellationClass::Protocol,
             cancellation_audit: Arc::new(CancellationAuditSlot::default()),

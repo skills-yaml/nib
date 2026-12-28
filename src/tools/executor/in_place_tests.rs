@@ -303,3 +303,36 @@ fn only_configured_secrets_keep_a_path_from_being_saved() {
     assert!(holds("/work/sk-configured"));
     assert!(holds(&"x".repeat(65 * 1024)));
 }
+
+/// Errors that end a call before the tool runs are redacted like all others.
+#[tokio::test]
+async fn an_attempt_that_cannot_be_recorded_hides_a_configured_secret() {
+    let _home = TestNibHome::isolated();
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("app-fixture-folder-credential");
+    std::fs::create_dir(&root).unwrap();
+    let store = SessionStore::new(&root);
+    std::fs::File::create(store.path("oversized"))
+        .and_then(|file| file.set_len(crate::session::MAX_SESSION_JSON_BYTES + 1))
+        .unwrap();
+    let mut executor =
+        executor(&root, &store).with_sensitive_values(["fixture-folder-credential".to_string()]);
+
+    let result = executor
+        .execute(
+            call(&root, "oversized", "list_directory", json!({"path": "."})),
+            Some("oversized"),
+        )
+        .await;
+
+    assert!(!result.success, "{result:?}");
+    let error = result.error.unwrap();
+    assert!(!error.contains("fixture-folder-credential"), "{error}");
+    for part in [
+        "failed to audit tool attempt",
+        "app-[REDACTED]",
+        "maximum is",
+    ] {
+        assert!(error.contains(part), "{part}: {error}");
+    }
+}
