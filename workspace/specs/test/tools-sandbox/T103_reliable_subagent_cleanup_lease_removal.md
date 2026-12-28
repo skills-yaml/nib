@@ -2,7 +2,7 @@
 
 State: test
 Primary Feature: tools-sandbox
-Status Rationale: Confirmed shared development merge e12c14ad7220f138d8a3ababd7ce7a80a198acf9 via PR #96 on 2026-12-28, pinned to head 6ee56c6 with an identical tree; independently reviewed at ebcd7f6 for locking and data integrity; hosted Linux/macOS CI passed on that head, and CI run 52230970954 passed on Linux, macOS and Windows for the same commit; patch 0.8.3 (nib-subagent-cleanup-lease) applied once; AC-3 narrowed on 2026-12-28 to reading a subagent and met on Linux only until hosted CI has run its test; listing is T106; main delivery remains pending.
+Status Rationale: Confirmed shared development merge e12c14ad7220f138d8a3ababd7ce7a80a198acf9 via PR #96 on 2026-12-28, pinned to head 6ee56c6 with an identical tree; independently reviewed at ebcd7f6 for locking and data integrity; hosted Linux/macOS CI passed on that head, and CI run 52230970954 passed on Linux, macOS and Windows for the same commit; patch 0.8.3 (nib-subagent-cleanup-lease) applied once; AC-3 narrowed on 2026-12-28 to reading a subagent and met on Linux only until hosted CI has run its test; listing is T106; development publication of 0.8.3 verified at e12c14a; macOS Tests have not run at e12c14a, because GitHub had no free machine; main delivery remains pending, and the revision delivered to main needs its own passing run.
 
 ## Problem and Outcome
 
@@ -192,6 +192,21 @@ recorded in [workspace/agents/memory/decisions.md](../../../agents/memory/decisi
 - **2026-12-28:** AC-3 narrowed to reading a subagent and its test added, without a product
   change. Listing moved to T106. The statement about macOS and Windows under "Problem and
   Outcome" was corrected.
+- **2026-12-28:** Verified that public `development-latest/nib-release.json` binds `0.8.3` to
+  `e12c14ad7220f138d8a3ababd7ce7a80a198acf9` with all four native archives (Release Artifacts run
+  [52246561205](https://github.com/skills-yaml/nib/actions/runs/52246561205), attempt 2). In attempt 1 the Apple Silicon build did not start,
+  because GitHub had no free machine. Marked
+  `nib-subagent-cleanup-lease` `released`.
+- **2026-12-28:** CI at `e12c14a` after the merge is incomplete, because `macOS Tests` never
+  started: GitHub had no free machine. This gives no macOS result, neither a pass nor a test
+  failure, although GitHub shows both runs as failed.
+  - Push run [52246561064](https://github.com/skills-yaml/nib/actions/runs/52246561064): Linux passed; macOS did not start in four attempts;
+    Windows is skipped for pushes to `development`.
+  - Run [52246569764](https://github.com/skills-yaml/nib/actions/runs/52246569764) for pull request
+    [#85](https://github.com/skills-yaml/nib/pull/85) into `main`: Linux and Windows passed; macOS did
+    not start.
+  - The identical tree at `6ee56c6` passed on Linux, macOS and Windows in run 52230970954. The
+    revision delivered to `main` still needs its own full pass.
 
 ## Integration Evidence
 
