@@ -1117,3 +1117,20 @@ The `cwd` in a tool result is redacted: it can name a folder that does not exist
 different folders can look the same. A check that needs the real folder takes it from
 `ToolExecutor::last_terminal_cwd`, which belongs to the latest call only and is never saved
 or shown. Without a real folder, the merge of a subagent's work is refused.
+
+## 2026-12-28 - T105: a check saves the real folder unless it holds a configured secret
+
+- Type: decision
+- Source: T105
+- Confidence: high
+- Review: independent review of plan verification before delivery
+- Supersedes: none
+
+Content:
+
+Plan checks take their folder from `ToolExecutor::last_worktree`, which must match the
+redacted folder in the audited call. The check and the changed files record save the real
+path, because both are compared with files later. A path that contains a configured secret
+is never saved: a passed check is refused and the changed files are unknown. A path that
+only looks like a secret may be saved there and as the project root in `run_started`;
+other events and displayed text show it redacted.

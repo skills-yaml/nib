@@ -241,3 +241,65 @@ async fn the_real_terminal_folder_is_kept_apart_from_the_redacted_result() {
     assert!(!refused.success);
     assert_eq!(executor.last_terminal_cwd, None);
 }
+
+/// The record names a redacted worktree; plan checks get the real one, only
+/// from the latest call, also when after-tool hooks ran commands.
+#[tokio::test]
+async fn the_real_worktree_is_kept_apart_from_the_redacted_record() {
+    let _home = TestNibHome::isolated();
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("task-manager");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("a.txt"), "one\n").unwrap();
+    let root = root.canonicalize().unwrap();
+    let store = SessionStore::new(&root);
+    let session = store.create_session_with_id("worktree-folder-session");
+    let mut executor =
+        executor(&root, &store).with_after_tool_hooks(vec![crate::tools::models::AfterToolHook {
+            source: "test".to_string(),
+            tool_name: "run_terminal".to_string(),
+            command: "true".to_string(),
+        }]);
+    let terminal = || {
+        call(
+            &root,
+            &session.id,
+            "run_terminal",
+            json!({"command": "true"}),
+        )
+    };
+
+    let result = executor.execute(terminal(), Some(&session.id)).await;
+    assert!(result.success, "{result:?}");
+    assert_eq!(executor.last_worktree.as_deref(), Some(root.as_path()));
+    let records = store.load_result(&session.id).unwrap().unwrap().tool_calls;
+    assert_eq!(records.len(), 2);
+    for record in &records {
+        let shown = record.worktree_path.as_deref().unwrap();
+        assert!(shown.contains("[REDACTED]"), "{shown}");
+        // The change record is compared with real folders later.
+        let changed = record.changed_paths.as_ref().unwrap();
+        assert_eq!(std::path::Path::new(&changed.root), root);
+    }
+
+    let refused = executor.execute(terminal(), Some("../other")).await;
+    assert!(!refused.success);
+    assert_eq!(executor.last_worktree, None);
+}
+
+#[test]
+fn only_configured_secrets_keep_a_path_from_being_saved() {
+    let holds = |text: &str| {
+        crate::tools::executor::contains_encoded_sensitive_value(
+            text,
+            ["hunter/two".to_string(), "sk-configured".to_string()],
+        )
+    };
+    assert!(!holds("/work/task-manager"));
+    assert!(!holds("/work/flask-5e9edea238285d71"));
+    assert!(holds("/work/hunter/two/app"));
+    assert!(holds("/work/hunter%2Ftwo"));
+    // A configured secret that also matches the generic pattern.
+    assert!(holds("/work/sk-configured"));
+    assert!(holds(&"x".repeat(65 * 1024)));
+}

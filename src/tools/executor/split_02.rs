@@ -848,9 +848,21 @@ pub(crate) fn redact_text_with_secrets(text: &str, secrets: &[String]) -> String
     redacted
 }
 
-pub(crate) fn redact_text_with_encoded_secrets(text: &str, secrets: &[String]) -> String {
-    const MAX_ENCODED_REDACTION_INPUT_BYTES: usize = 64 * 1024;
+/// Whether `text` contains one of `values`, in any spelling that
+/// [`redact_text_with_encoded_sensitive_values`] redacts. The generic pattern
+/// does not count. Text that cannot be checked counts as containing one.
+pub(crate) fn contains_encoded_sensitive_value(
+    text: &str,
+    values: impl IntoIterator<Item = String>,
+) -> bool {
+    text.len() > MAX_ENCODED_REDACTION_INPUT_BYTES
+        || encoded_secret_spans(text, &normalized_encoded_sensitive_values(values))
+            .is_none_or(|spans| !spans.is_empty())
+}
 
+const MAX_ENCODED_REDACTION_INPUT_BYTES: usize = 64 * 1024;
+
+pub(crate) fn redact_text_with_encoded_secrets(text: &str, secrets: &[String]) -> String {
     redact_text_with_encoded_secrets_with_limit(text, secrets, MAX_ENCODED_REDACTION_INPUT_BYTES)
 }
 
@@ -862,15 +874,42 @@ pub(crate) fn redact_text_with_encoded_secrets_with_limit(
     if text.len() > max_input_bytes {
         return "[REDACTED]".to_string();
     }
-
-    let Some(text_stages) = percent_decoded_byte_stages(text) else {
+    let Some(mut spans) = encoded_secret_spans(text, secrets) else {
         return "[REDACTED]".to_string();
     };
+
+    if spans.is_empty() {
+        return redact_text_with_secrets(text, secrets);
+    }
+    spans.sort_unstable();
+    let mut merged = Vec::with_capacity(spans.len());
+    for (start, end) in spans {
+        match merged.last_mut() {
+            Some((_, previous_end)) if start <= *previous_end => {
+                *previous_end = (*previous_end).max(end);
+            }
+            _ => merged.push((start, end)),
+        }
+    }
+
+    let mut redacted = String::with_capacity(text.len());
+    let mut cursor = 0;
+    for (start, end) in merged {
+        redacted.push_str(&text[cursor..start]);
+        redacted.push_str("[REDACTED]");
+        cursor = end;
+    }
+    redacted.push_str(&text[cursor..]);
+    redact_text(&redacted)
+}
+
+/// The byte ranges of `text` that spell one of `secrets`, or `None` when the
+/// text or a secret is encoded too deeply to check.
+fn encoded_secret_spans(text: &str, secrets: &[String]) -> Option<Vec<(usize, usize)>> {
+    let text_stages = percent_decoded_byte_stages(text)?;
     let mut secret_stages = Vec::new();
     for secret in secrets {
-        let Some(stages) = percent_decoded_byte_stages(secret) else {
-            return "[REDACTED]".to_string();
-        };
+        let stages = percent_decoded_byte_stages(secret)?;
         secret_stages.extend(
             stages
                 .into_iter()
@@ -899,30 +938,7 @@ pub(crate) fn redact_text_with_encoded_secrets_with_limit(
             }
         }
     }
-
-    if spans.is_empty() {
-        return redact_text_with_secrets(text, secrets);
-    }
-    spans.sort_unstable();
-    let mut merged = Vec::with_capacity(spans.len());
-    for (start, end) in spans {
-        match merged.last_mut() {
-            Some((_, previous_end)) if start <= *previous_end => {
-                *previous_end = (*previous_end).max(end);
-            }
-            _ => merged.push((start, end)),
-        }
-    }
-
-    let mut redacted = String::with_capacity(text.len());
-    let mut cursor = 0;
-    for (start, end) in merged {
-        redacted.push_str(&text[cursor..start]);
-        redacted.push_str("[REDACTED]");
-        cursor = end;
-    }
-    redacted.push_str(&text[cursor..]);
-    redact_text(&redacted)
+    Some(spans)
 }
 
 #[derive(Clone)]

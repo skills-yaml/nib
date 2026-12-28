@@ -7,12 +7,14 @@
 
 use super::*;
 
-/// Details added to `run_started`.
+/// Details added to `run_started`. A root that contains one of
+/// `sensitive_values` is left out, so the run's changes stay unknown.
 pub(crate) fn run_started_workspace(
     project_root: &Path,
     sessions_dir: &Path,
     session_id: &str,
     workspace: &crate::session::SessionWorkspace,
+    sensitive_values: Vec<String>,
 ) -> Value {
     let root = project_root
         .canonicalize()
@@ -23,10 +25,13 @@ pub(crate) fn run_started_workspace(
             .and_then(|store| store.list())
             .ok()
             .and_then(|checkpoints| checkpoints.last().map(|checkpoint| checkpoint.number));
+    let root_text = root.to_string_lossy();
+    let saves_root = in_place
+        && !crate::tools::executor::contains_encoded_sensitive_value(&root_text, sensitive_values);
     json!({
         "workspace": if in_place { "in_place" } else { "worktree" },
         "workspace_reason": workspace.reason,
-        "workspace_root": in_place.then(|| root.to_string_lossy().to_string()),
+        "workspace_root": saves_root.then(|| root_text.to_string()),
         "checkpoint_before": checkpoint_before,
         "other_sessions": crate::session::presence::other_sessions_in(sessions_dir, &root, session_id),
     })
@@ -46,7 +51,12 @@ pub(crate) fn run_terminal_workspace(session: &crate::session::Session, run_id: 
         .get("workspace_root")
         .and_then(Value::as_str)
     else {
-        return json!({});
+        // In place without a root: its path could not be saved.
+        return if started.details.get("workspace").and_then(Value::as_str) == Some("in_place") {
+            json!({"changed_paths": "unknown"})
+        } else {
+            json!({})
+        };
     };
     match session.in_place_changes(root, started.timestamp) {
         Some(paths) => {

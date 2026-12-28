@@ -456,7 +456,7 @@ match state {
                             json!({
                                 "identity": instruction_identity,
                                 "scope_count": proposed_scopes.len(),
-                                "instruction_root": instruction_root,
+                                "instruction_root": executor.redact_text(&instruction_root.to_string_lossy()),
                                 "execution_deferred": false,
                             }),
                         )
@@ -838,15 +838,12 @@ match state {
                         context_sections.skills = executor.skill_context(nib_cfg.llm.context_length);
                     }
                     tool_call_count += 1;
-                    let (mutated_content, mut worktree_identity) =
+                    let (mutated_content, recorded_folder) =
                         if result.success || verification_started {
                             audited_tool_evidence(&store, session_id, request.invocation_id)?
                         } else {
                             (false, None)
                         };
-                    if verification_started && worktree_identity.is_none() {
-                        worktree_identity = Some(project_root.to_string_lossy().into_owned());
-                    }
                     if mutated_content {
                         invalidate_plan_verification_after_mutation(
                             &store,
@@ -857,13 +854,18 @@ match state {
                         )?;
                     }
                     if verification_started {
+                        let folder = CheckedFolder::of_last_call(
+                            &executor,
+                            recorded_folder.as_deref(),
+                            &project_root,
+                        )?;
                         finish_plan_verification(
                             &store,
                             session_id,
                             active_plan_id.as_deref(),
                             &normalized_goal,
                             verification_id.expect("started verification has an id"),
-                            worktree_identity.as_deref(),
+                            &folder,
                             &result,
                         )?;
                     }

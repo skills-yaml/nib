@@ -57,6 +57,25 @@ and they stay as strict as they are now.
 | AC-6 | A session saved by an older version, with a redacted folder, is never treated as verified. | Unit tests. |
 | AC-7 | The full gates pass, including Windows before main delivery. | `task verify` and hosted CI. |
 
+## Test Evidence
+
+Recorded 2026-12-28 on Linux, before review:
+
+- **AC-1, AC-4:** the tests for `flask` (separate worktree) and `task-manager` (in place)
+  failed before the change with "resolve verification worktree: No such file or directory",
+  and the changed files were `unknown`. The same steps passed in `task-runner`. All pass
+  with the change.
+- **AC-2:** existing assertions are unchanged. A new test shows that changing a checked
+  file in `task-manager` makes the check stale, also from a store opened later.
+- **AC-3:** tests cover the event, the recorded folder, and the status and plan text. The
+  other readers of a saved plan or session were checked by reading.
+- **AC-5:** `a_folder_that_contains_a_configured_secret_is_never_saved` runs in place and in
+  a separate worktree. It found two events that saved such a path before this change:
+  `run_started`, which now leaves it out, and `instruction_context_rebound`, which is now
+  redacted.
+- **AC-6:** a check or a change record with a redacted folder makes the check stale, or
+  makes it cover the whole folder.
+
 ## Affected Areas
 
 `src/agent/loop/` (`verify.rs`, `inner_exec.rs`, `workspace_record.rs`, `entry.rs`),
@@ -101,8 +120,10 @@ and they stay as strict as they are now.
 
 ## Memory Impact
 
-Status: pending
-Rationale: The rule for saving a real folder path is recorded once the implementation is settled.
+Status: updated
+Rationale: The rule for saving a real folder path is recorded in
+[workspace/agents/memory/decisions.md](../../../agents/memory/decisions.md) and
+[workspace/agents/memory/changelog.md](../../../agents/memory/changelog.md).
 
 ## Evidence and Lifecycle Events
 

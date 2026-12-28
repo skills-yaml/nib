@@ -29,7 +29,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use tempfile::{tempdir, TempDir};
@@ -81,33 +81,45 @@ fn git(root: &Path, args: &[&str]) {
 
 fn git_repository() -> TempDir {
     let directory = tempdir().expect("tempdir");
-    git(directory.path(), &["init", "-q"]);
-    git(
-        directory.path(),
-        &["config", "user.email", "nib-e2e@example.invalid"],
-    );
-    git(directory.path(), &["config", "user.name", "nib e2e"]);
-    git(directory.path(), &["config", "core.autocrlf", "false"]);
-    std::fs::write(directory.path().join(".gitignore"), ".nib/\n").expect("gitignore");
+    initialize_git_repository(directory.path());
+    directory
+}
+
+/// The fixture repository in a folder called `name`.
+fn named_git_repository(name: &str) -> (TempDir, PathBuf) {
+    let directory = tempdir().expect("tempdir");
+    let root = directory.path().join(name);
+    std::fs::create_dir(&root).expect("named project folder");
+    initialize_git_repository(&root);
+    let root = root.canonicalize().expect("real project folder");
+    (directory, root)
+}
+
+fn initialize_git_repository(root: &Path) {
+    git(root, &["init", "-q"]);
+    git(root, &["config", "user.email", "nib-e2e@example.invalid"]);
+    git(root, &["config", "user.name", "nib e2e"]);
+    git(root, &["config", "core.autocrlf", "false"]);
+    std::fs::write(root.join(".gitignore"), ".nib/\n").expect("gitignore");
     std::fs::write(
-        directory.path().join("AGENTS.md"),
+        root.join("AGENTS.md"),
         "Runtime fixture rule: preserve the physical verification record.\n",
     )
     .expect("agents fixture");
-    std::fs::write(directory.path().join("note.txt"), "old\n").expect("note fixture");
-    std::fs::create_dir_all(directory.path().join("src")).expect("source directory");
+    std::fs::write(root.join("note.txt"), "old\n").expect("note fixture");
+    std::fs::create_dir_all(root.join("src")).expect("source directory");
     std::fs::write(
-        directory.path().join("Cargo.toml"),
+        root.join("Cargo.toml"),
         "[package]\nname = \"nib-runtime-e2e-fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
     )
     .expect("cargo fixture");
     std::fs::write(
-        directory.path().join("src/lib.rs"),
+        root.join("src/lib.rs"),
         "pub fn answer() -> u32 {\n    41\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn answer_is_verified() {\n        assert_eq!(answer(), 42);\n    }\n}\n",
     )
     .expect("rust fixture");
     git(
-        directory.path(),
+        root,
         &[
             "add",
             ".gitignore",
@@ -117,8 +129,7 @@ fn git_repository() -> TempDir {
             "src/lib.rs",
         ],
     );
-    git(directory.path(), &["commit", "-qm", "initial fixture"]);
-    directory
+    git(root, &["commit", "-qm", "initial fixture"]);
 }
 
 fn tool_call(root: &Path, name: &str, arguments: Value) -> ToolCall {
@@ -868,6 +879,38 @@ async fn run_failure_fixture_with_goal(
     approval_handler: Option<Arc<dyn ApprovalHandler>>,
     goal: &str,
 ) -> (AgentRunSummary, Session, Vec<Value>, Vec<StreamEvent>) {
+    let (summary, session, requests, events) = try_run_failure_fixture_with_goal(
+        root,
+        responses,
+        question_handler,
+        verification_obligations,
+        max_steps,
+        approval_handler,
+        goal,
+    )
+    .await;
+    (
+        summary.expect("failure fixture run"),
+        session,
+        requests,
+        events,
+    )
+}
+
+async fn try_run_failure_fixture_with_goal(
+    root: &Path,
+    responses: Vec<Value>,
+    question_handler: Option<Arc<dyn QuestionHandler>>,
+    verification_obligations: Vec<VerificationObligation>,
+    max_steps: u32,
+    approval_handler: Option<Arc<dyn ApprovalHandler>>,
+    goal: &str,
+) -> (
+    Result<AgentRunSummary, String>,
+    Session,
+    Vec<Value>,
+    Vec<StreamEvent>,
+) {
     let (base_url, request_rx) = serve_responses_sequence(responses);
     let (stream_tx, mut stream_rx) = tokio::sync::mpsc::channel(128);
     let stream_collector = tokio::spawn(async move {
@@ -930,8 +973,7 @@ async fn run_failure_fixture_with_goal(
         ),
     )
     .await
-    .expect("bounded failure fixture")
-    .expect("failure fixture run");
+    .expect("bounded failure fixture");
     let persisted = store.load(&session.id).expect("failure fixture evidence");
     persisted
         .validate_message_sequence()
@@ -1416,6 +1458,188 @@ async fn mutation_after_a_passing_check_makes_its_evidence_stale() {
         .events
         .iter()
         .any(|event| event.kind == "verification_stale"));
+}
+
+/// Edits a file and then runs the required check.
+fn edit_and_required_check_turns() -> Vec<Value> {
+    vec![
+        failure_fixture_tool_turn(
+            "edit",
+            vec![(
+                "run_terminal",
+                json!({
+                    "command": "printf 'changed\\n' > note.txt",
+                    "affected_paths": ["note.txt"]
+                }),
+            )],
+        ),
+        failure_fixture_tool_turn(
+            "verification-passes",
+            vec![(
+                "run_terminal",
+                json!({
+                    "command": "true",
+                    "affected_paths": ["."],
+                    "verification_id": "required-check"
+                }),
+            )],
+        ),
+        failure_fixture_text_turn(),
+    ]
+}
+
+async fn run_edit_and_required_check(root: &Path) -> Session {
+    let (summary, persisted, _) = run_failure_fixture_with_obligations(
+        root,
+        edit_and_required_check_turns(),
+        None,
+        vec![required_check("true")],
+    )
+    .await;
+    assert_eq!(summary.outcome, "completed", "{summary:?}");
+    persisted
+}
+
+/// The passed check holds the real folder; events and tool calls show the
+/// redacted one.
+fn assert_check_recorded_for(persisted: &Session, shown_as_redacted: bool) -> PathBuf {
+    let check = &persisted.plan.as_ref().expect("plan").steps[0].verification_obligations[0];
+    assert_eq!(check.status, VerificationStatus::Passed, "{check:?}");
+    assert!(check.content_identity.is_some());
+    let folder = PathBuf::from(check.worktree_identity.as_deref().expect("checked folder"));
+    assert!(folder.join("note.txt").is_file(), "{}", folder.display());
+    let finished = persisted
+        .events
+        .iter()
+        .find(|event| event.kind == "verification_finished")
+        .expect("verification event");
+    let event_text = finished.details.to_string();
+    let recorded = persisted
+        .tool_calls
+        .iter()
+        .filter_map(|record| record.worktree_path.as_deref())
+        .collect::<Vec<_>>();
+    assert_eq!(recorded.len(), 2);
+    if shown_as_redacted {
+        assert!(event_text.contains("[REDACTED]"), "{event_text}");
+        assert!(recorded.iter().all(|path| path.contains("[REDACTED]")));
+        let shown = nib::llm::factory::redact_sensitive_value(&folder.to_string_lossy(), &[]);
+        assert_ne!(shown, folder.to_string_lossy());
+        assert!(!event_text.contains(&*folder.to_string_lossy()));
+    } else {
+        assert!(!event_text.contains("[REDACTED]"), "{event_text}");
+        assert!(recorded.iter().all(|path| Path::new(path) == folder));
+    }
+    folder
+}
+
+#[tokio::test]
+async fn plan_check_passes_in_a_worktree_when_the_state_folder_looks_like_a_secret() {
+    let (_directory, root) = named_git_repository("flask");
+    use_worktree_sessions(&root);
+    let persisted = run_edit_and_required_check(&root).await;
+    let folder = assert_check_recorded_for(&persisted, true);
+    assert!(!folder.starts_with(&root));
+}
+
+async fn assert_in_place_check_recorded(name: &str, shown_as_redacted: bool) {
+    let (_directory, root) = named_git_repository(name);
+    let persisted = run_edit_and_required_check(&root).await;
+    assert_eq!(
+        assert_check_recorded_for(&persisted, shown_as_redacted),
+        root
+    );
+    let check = &persisted.plan.as_ref().expect("plan").steps[0].verification_obligations[0];
+    let scope = check.identity_scope.as_ref().expect("narrowed check");
+    assert_eq!(Path::new(&scope.root), root);
+    assert_eq!(scope.paths, ["note.txt"]);
+}
+
+/// The control: one letter too short to look like a secret.
+#[tokio::test]
+async fn plan_check_passes_in_place_in_task_runner() {
+    assert_in_place_check_recorded("task-runner", false).await;
+}
+
+#[tokio::test]
+async fn plan_check_passes_in_place_when_the_project_path_looks_like_a_secret() {
+    assert_in_place_check_recorded("task-manager", true).await;
+}
+
+async fn assert_changed_files_recorded(name: &str) {
+    let (_directory, root) = named_git_repository(name);
+    let responses = vec![
+        failure_fixture_tool_turn(
+            "edit",
+            vec![(
+                "run_terminal",
+                json!({
+                    "command": "printf 'changed\\n' > note.txt",
+                    "affected_paths": ["note.txt"]
+                }),
+            )],
+        ),
+        failure_fixture_text_turn(),
+    ];
+    let (_, persisted, _) = run_failure_fixture(&root, responses, None).await;
+    let terminal = persisted
+        .events
+        .iter()
+        .find(|event| event.kind == "run_terminal")
+        .expect("run record");
+    assert_eq!(terminal.details["changed_paths"], json!(["note.txt"]));
+    assert!(terminal.details["content_identity"].is_string());
+}
+
+/// The control for the test below.
+#[tokio::test]
+async fn run_record_lists_changed_files_in_task_runner() {
+    assert_changed_files_recorded("task-runner").await;
+}
+
+#[tokio::test]
+async fn run_record_lists_changed_files_when_the_project_path_looks_like_a_secret() {
+    assert_changed_files_recorded("task-manager").await;
+}
+
+/// `fixture-key` is the API key in the fixture's configuration.
+#[tokio::test]
+async fn a_folder_that_contains_a_configured_secret_is_never_saved() {
+    for worktree in [false, true] {
+        let (_directory, root) = named_git_repository("app-fixture-key");
+        if worktree {
+            use_worktree_sessions(&root);
+        }
+        let (summary, persisted, requests, events) = try_run_failure_fixture_with_goal(
+            &root,
+            edit_and_required_check_turns(),
+            None,
+            vec![required_check("true")],
+            16,
+            None,
+            "resourceful failure fixture",
+        )
+        .await;
+
+        let error = summary.expect_err("the check cannot be recorded");
+        assert!(error.contains("contains a configured secret"), "{error}");
+        let check = &persisted.plan.as_ref().expect("plan").steps[0].verification_obligations[0];
+        assert_ne!(check.status, VerificationStatus::Passed);
+        assert_eq!(check.worktree_identity, None);
+        let terminal = persisted
+            .events
+            .iter()
+            .find(|event| event.kind == "run_terminal")
+            .expect("run record");
+        if !worktree {
+            assert_eq!(terminal.details["changed_paths"], "unknown");
+        }
+        let saved = serde_json::to_string(&persisted).expect("saved session");
+        assert!(!saved.contains("fixture-key"), "{saved}");
+        assert!(!error.contains("fixture-key"), "{error}");
+        assert!(!format!("{events:?}").contains("fixture-key"));
+        assert_eq!(requests.len(), 2);
+    }
 }
 
 #[tokio::test]
