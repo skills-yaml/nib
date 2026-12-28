@@ -21,6 +21,13 @@ the user about two problems, or how to solve them.
   `nib doctor` of 0.8.3 moved the state. No message says so. Their records stay `running`, and
   `nib doctor` reports that everything looks good. `nib task reconcile` marks such a record as
   `failed` after its lease has expired.
+- **Text of a timer:** cancelling a timer, or closing its record with `nib task reconcile`,
+  replaces the text in the record with "[removed after schedule completion]".
+  `nib task list` and `nib task get` do not show the text before that. The session that
+  created the timer still holds it, but nib does not say so.
+- **Going back:** every start of 0.3.1 after the upgrade creates empty folders, even when it
+  refuses to load the project. Moving the saved folders over them nests them. 0.3.1 then stops
+  with "session directory identity marker is missing while its persistent anchor remains".
 
 **From reading:**
 
@@ -33,8 +40,10 @@ the user about two problems, or how to solve them.
   error without the name of the file (`load_env_file` in `src/profile/mod.rs`). The MCP server
   sends users to `nib doctor` when a profile cannot be loaded. This is not specific to an
   upgrade.
+- nib does not migrate a configuration that Git tracks. The message names the settings to
+  remove, but not how to keep their values. The guide describes a way through Git's index.
 
-The user guide describes the first two problems and the manual steps.
+The user guide describes these problems and the manual steps.
 
 **Target outcome:** a user who meets one of these problems learns from nib what happened and
 what to do, and can read about it before the upgrade.
@@ -48,6 +57,9 @@ what to do, and can read about it before the upgrade.
 - The state move warns about jobs of the old version that are recorded as running.
 - `nib doctor` names the environment file that it cannot read.
 - A release can carry a short notice that is reviewed in the repository.
+- nib shows the text of a waiting timer, and `nib task cancel` and `nib task reconcile` show
+  it or keep it before they remove it.
+- The message about a tracked configuration names the steps that keep the values.
 
 ### Non-Goals
 
@@ -66,12 +78,14 @@ what to do, and can read about it before the upgrade.
 | AC-5 | The state move names running jobs of the old version before it moves their state. | Test with a running job. |
 | AC-6 | `nib doctor` names a missing or unreadable environment file of a profile, and never shows its content. | Tests with a missing file and with one that cannot be opened. |
 | AC-7 | A release shows its notice, and a release without one is unchanged. | Tests of the release script. |
+| AC-8 | The text of a timer can be read before and after it is cancelled or reconciled. | Tests of both commands; they fail before the change. |
+| AC-9 | The message about a tracked configuration names a step that keeps the values, and shows no value. | Test with a tracked file that holds a key. |
 
 ## Affected Areas
 
 `src/daemons/state/dir_atomic.rs`, `src/daemons/workload/`, `src/state_migration.rs`,
-`src/doctor.rs`, `src/profile/mod.rs`, `scripts/publish-release.sh`, their tests, and
-`workspace/docs/user/guide.md`.
+`src/doctor.rs`, `src/profile/mod.rs`, `src/task_cmd.rs`, `src/config/layers.rs`,
+`scripts/publish-release.sh`, their tests, and `workspace/docs/user/guide.md`.
 
 ## Implementation Plan
 
@@ -96,6 +110,8 @@ what to do, and can read about it before the upgrade.
 - **False reports:** a job whose lease was not renewed for a moment can still run.
 - **Secrets:** the prior file can contain API keys. Messages name it but never show its
   content.
+- **Private text:** nib removes the text of finished jobs on purpose, and it can contain
+  private data. Decide where it may be shown or kept, and for how long.
 - **Rollback:** revert the change; no saved format changes.
 
 ## Version Impact
@@ -115,3 +131,5 @@ Rationale: This proposal records no durable decision. Reset to pending when deve
   guide was corrected at the same time. No code change or version reservation.
 - **2026-12-28:** Extended after the security review of `cfcb80f` with the name of the
   environment file.
+- **2026-12-28:** Extended after the review of the upgrade guide with the text of timers, the
+  tracked configuration and an older nib that is started before going back.
