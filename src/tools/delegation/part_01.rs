@@ -316,16 +316,120 @@ pub(crate) fn with_delegation_lock_in_deadline<T>(
     )
 }
 
-#[expect(clippy::too_many_lines, reason = "legacy function recorded by T044")]
 pub(crate) fn with_delegation_lock_in_deadline_with_setup_hook<T>(
     lock_path: &Path,
     protected_directory: &Path,
     deadline: Instant,
     timeout: Option<Duration>,
     operation: impl FnOnce(&crate::daemons::state::StableDirectory, Instant) -> Result<T, String>,
+    before_setup_mutation: impl FnMut(&Path) -> Result<(), String>,
+) -> Result<T, String> {
+    with_delegation_lock_and_work_limit(
+        protected_directory,
+        DelegationLockClock::new(lock_path, deadline, timeout),
+        DelegationWorkLimit::LockDeadline,
+        operation,
+        before_setup_mutation,
+    )
+}
+
+/// How long the work may take once the lock is held.
+#[derive(Clone, Copy)]
+pub(crate) enum DelegationWorkLimit {
+    /// Until the deadline for preparing and acquiring the lock.
+    LockDeadline,
+    /// Counted from the moment the lock was acquired.
+    AfterAcquisition(Duration),
+    Until(Instant),
+}
+
+#[derive(Clone, Copy)]
+enum DelegationLockPhase {
+    Preparing,
+    HeldElsewhere,
+    Acquired { after: Duration },
+}
+
+/// The deadline of one lock, and how far it has come. A deadline error says
+/// in which phase the time ran out.
+pub(crate) struct DelegationLockClock {
+    lock_path: PathBuf,
+    started: Instant,
+    deadline: std::cell::Cell<Instant>,
+    timeout: Option<Duration>,
+    phase: std::cell::Cell<DelegationLockPhase>,
+}
+
+impl DelegationLockClock {
+    pub(crate) fn new(lock_path: &Path, deadline: Instant, timeout: Option<Duration>) -> Self {
+        Self {
+            lock_path: lock_path.to_path_buf(),
+            started: Instant::now(),
+            deadline: std::cell::Cell::new(deadline),
+            timeout,
+            phase: std::cell::Cell::new(DelegationLockPhase::Preparing),
+        }
+    }
+
+    fn ensure(&self) -> Result<(), String> {
+        if Instant::now() >= self.deadline.get() {
+            return Err(self.error());
+        }
+        Ok(())
+    }
+
+    /// Records that the lock is held. It must have been acquired in time; only
+    /// then does the limit of the work apply.
+    fn acquired(&self, work_limit: DelegationWorkLimit) -> Result<(), String> {
+        let now = Instant::now();
+        self.phase.set(DelegationLockPhase::Acquired {
+            after: now.saturating_duration_since(self.started),
+        });
+        self.ensure()?;
+        match work_limit {
+            DelegationWorkLimit::LockDeadline => {}
+            DelegationWorkLimit::AfterAcquisition(limit) => {
+                self.deadline.set(now.checked_add(limit).unwrap_or(now));
+            }
+            DelegationWorkLimit::Until(deadline) => self.deadline.set(deadline),
+        }
+        Ok(())
+    }
+
+    fn error(&self) -> String {
+        let path = self.lock_path.display();
+        let summary = match self.timeout {
+            Some(timeout) => format!(
+                "timed out acquiring delegation state lock {path} after {} seconds",
+                timeout.as_secs_f64()
+            ),
+            None => format!("delegation state lock deadline elapsed: {path}"),
+        };
+        match self.phase.get() {
+            DelegationLockPhase::Preparing => {
+                format!("{summary}; time ran out while nib was preparing the lock")
+            }
+            DelegationLockPhase::HeldElsewhere => {
+                format!("{summary}; another process or thread held the lock")
+            }
+            DelegationLockPhase::Acquired { after } => format!(
+                "{summary}; the lock was acquired after {} ms, but the work did not finish in time",
+                after.as_millis()
+            ),
+        }
+    }
+}
+
+#[expect(clippy::too_many_lines, reason = "legacy function recorded by T044")]
+pub(crate) fn with_delegation_lock_and_work_limit<T>(
+    protected_directory: &Path,
+    clock: DelegationLockClock,
+    work_limit: DelegationWorkLimit,
+    operation: impl FnOnce(&crate::daemons::state::StableDirectory, Instant) -> Result<T, String>,
     mut before_setup_mutation: impl FnMut(&Path) -> Result<(), String>,
 ) -> Result<T, String> {
-    ensure_delegation_lock_deadline(deadline, lock_path, timeout)?;
+    clock.ensure()?;
+    let lock_path = clock.lock_path.as_path();
     let lock_parent = lock_path
         .parent()
         .ok_or_else(|| format!("delegation lock has no parent: {}", lock_path.display()))?;
@@ -334,8 +438,8 @@ pub(crate) fn with_delegation_lock_in_deadline_with_setup_hook<T>(
         .ok_or_else(|| format!("delegation lock has no file name: {}", lock_path.display()))?;
     let project_root = delegation_lock_project_root(lock_path)?;
     let project_directory = crate::daemons::state::StableDirectory::open(&project_root)?;
-    ensure_delegation_lock_deadline(deadline, lock_path, timeout)?;
-    let mut deadline_guard = || ensure_delegation_lock_deadline(deadline, lock_path, timeout);
+    clock.ensure()?;
+    let mut deadline_guard = || clock.ensure();
     let lock_directory = project_directory.open_or_create_descendant_directory_with_guard(
         lock_parent,
         &mut deadline_guard,
@@ -381,13 +485,15 @@ pub(crate) fn with_delegation_lock_in_deadline_with_setup_hook<T>(
     deadline_guard()?;
     let locked_identity = repository_lock_identity(&anchor_file, &anchor_path)?;
     loop {
-        ensure_delegation_lock_deadline(deadline, &lock_path, timeout)?;
+        clock.ensure()?;
         match anchor_file.try_lock() {
             Ok(()) => {
-                ensure_delegation_lock_deadline(deadline, &lock_path, timeout)?;
+                clock.acquired(work_limit)?;
                 break;
             }
-            Err(std::fs::TryLockError::WouldBlock) => {}
+            Err(std::fs::TryLockError::WouldBlock) => {
+                clock.phase.set(DelegationLockPhase::HeldElsewhere);
+            }
             Err(std::fs::TryLockError::Error(error))
                 if error.kind() == std::io::ErrorKind::Interrupted => {}
             Err(std::fs::TryLockError::Error(error)) => {
@@ -397,11 +503,12 @@ pub(crate) fn with_delegation_lock_in_deadline_with_setup_hook<T>(
                 ));
             }
         }
-        let now = Instant::now();
-        if now >= deadline {
-            return Err(delegation_lock_deadline_error(&lock_path, timeout));
-        }
-        std::thread::sleep(Duration::from_millis(25).min(deadline - now));
+        clock.ensure()?;
+        let left = clock
+            .deadline
+            .get()
+            .saturating_duration_since(Instant::now());
+        std::thread::sleep(Duration::from_millis(25).min(left));
     }
 
     deadline_guard()?;
@@ -437,16 +544,17 @@ pub(crate) fn with_delegation_lock_in_deadline_with_setup_hook<T>(
         deadline_guard()
     };
     verify_lock_domain()?;
-    ensure_delegation_lock_deadline(deadline, &lock_path, timeout)?;
-    let result = operation(&protected_directory, deadline);
-    let operation_deadline = ensure_delegation_lock_deadline(deadline, &lock_path, timeout);
-    let attachment = verify_lock_domain();
-    match (attachment, operation_deadline, result) {
-        (Err(error), _, _) => Err(error),
-        (Ok(()), Err(error), _) => Err(error),
-        (Ok(()), Ok(()), Err(error)) => Err(error),
-        (Ok(()), Ok(()), Ok(value)) => Ok(value),
+    let result = operation(&protected_directory, clock.deadline.get());
+    if let Err(error) = verify_lock_domain() {
+        return Err(match result {
+            // This text only repeats that the time ran out.
+            Err(work) if work != subagent_reconciliation_deadline_elapsed() => {
+                format!("{error}; the work ended with: {work}")
+            }
+            _ => error,
+        });
     }
+    result
 }
 
 pub(crate) fn delegation_lock_project_root(lock_path: &Path) -> Result<PathBuf, String> {
@@ -483,13 +591,26 @@ pub(crate) fn with_delegation_lock_in_deadline_bound_to<T>(
     timeout: Option<Duration>,
     operation: impl FnOnce(&crate::daemons::state::StableDirectory, Instant) -> Result<T, String>,
 ) -> Result<T, String> {
-    ensure_delegation_lock_deadline(deadline, lock_path, timeout)?;
+    with_delegation_lock_and_work_limit_bound_to(
+        protected_directory,
+        DelegationLockClock::new(lock_path, deadline, timeout),
+        DelegationWorkLimit::LockDeadline,
+        operation,
+    )
+}
+
+pub(crate) fn with_delegation_lock_and_work_limit_bound_to<T>(
+    protected_directory: &crate::daemons::state::StableDirectory,
+    clock: DelegationLockClock,
+    work_limit: DelegationWorkLimit,
+    operation: impl FnOnce(&crate::daemons::state::StableDirectory, Instant) -> Result<T, String>,
+) -> Result<T, String> {
+    clock.ensure()?;
     protected_directory.verify_visible()?;
-    with_delegation_lock_in_deadline(
-        lock_path,
+    with_delegation_lock_and_work_limit(
         protected_directory.path(),
-        deadline,
-        timeout,
+        clock,
+        work_limit,
         |opened_directory, deadline| {
             if !opened_directory.same_identity(protected_directory) {
                 return Err(format!(
@@ -506,35 +627,17 @@ pub(crate) fn with_delegation_lock_in_deadline_bound_to<T>(
                 (Ok(()), Ok(value)) => Ok(value),
             }
         },
+        |_| Ok(()),
     )
 }
 
+/// For steps before the lock is acquired.
 pub(crate) fn ensure_delegation_lock_deadline(
     deadline: Instant,
     lock_path: &Path,
     timeout: Option<Duration>,
 ) -> Result<(), String> {
-    if Instant::now() >= deadline {
-        return Err(delegation_lock_deadline_error(lock_path, timeout));
-    }
-    Ok(())
-}
-
-pub(crate) fn delegation_lock_deadline_error(
-    lock_path: &Path,
-    timeout: Option<Duration>,
-) -> String {
-    match timeout {
-        Some(timeout) => format!(
-            "timed out acquiring delegation state lock {} after {} seconds",
-            lock_path.display(),
-            timeout.as_secs_f64()
-        ),
-        None => format!(
-            "delegation state lock deadline elapsed: {}",
-            lock_path.display()
-        ),
-    }
+    DelegationLockClock::new(lock_path, deadline, timeout).ensure()
 }
 
 pub(crate) fn repository_merge_lock_timeout(path: &Path, timeout: Duration) -> String {

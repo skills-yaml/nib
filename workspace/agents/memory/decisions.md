@@ -1161,3 +1161,20 @@ replaced while the folder is read can be missed, and its lease files can then be
 
 The MCP server sends, saves and prints an error only as fixed text or after redaction with the
 configured and profile secrets. If the profile cannot be loaded, it uses fixed text.
+
+## 2026-12-28 - T112: a lock timeout names its phase, and long work has its own limit
+
+- Type: decision
+- Source: T112
+- Confidence: high
+- Review: independent review before delivery
+- Supersedes: none
+
+Content:
+
+A timeout of a delegation lock says whether nib was preparing the lock, another process or
+thread held it, or the work under the lock was too slow, and adds the error of the work.
+"Held" is said only after an attempt to take the lock was refused. The start of the text
+stays fixed. Only the offline migration of old subagent locks has a separate limit for its
+work, 60 seconds after its lock is acquired; waiting for a lock stays at 5 seconds. When its
+time runs out, its receipt stays pending and the next run continues.

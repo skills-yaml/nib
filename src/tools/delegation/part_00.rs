@@ -38,6 +38,9 @@ pub(crate) const NIB_DESCENDANTS_EXCLUDE_PATHSPEC: &str =
 pub(crate) const REPOSITORY_MERGE_LOCK_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(crate) const SUBAGENT_RECORD_LOCK_TIMEOUT: Duration = Duration::from_secs(5);
+/// The offline migration deletes many files; on a slow disk that takes longer
+/// than an ordinary operation may.
+pub(crate) const OFFLINE_LOCK_MIGRATION_WORK_LIMIT: Duration = Duration::from_secs(60);
 
 pub(crate) const OWNER_LEASE_NAMESPACE_LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 

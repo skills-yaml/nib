@@ -1178,3 +1178,16 @@ Content:
 
 Moved T094, T098, T099, T100, T101, T103 and T104 to `done`. Recorded in `facts.md` this
 delivery and that versions older than 0.8.0 drop a session's saved sandbox level.
+
+## 2026-12-28 - T112: a lock timeout names its phase, and long work has its own limit
+
+- Type: decision
+- Source: T112
+- Confidence: high
+- Review: independent review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` what a timeout of a delegation lock says, and that the offline
+migration has a separate limit for its work. T112 is in `development`.

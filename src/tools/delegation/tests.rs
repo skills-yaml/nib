@@ -1075,6 +1075,8 @@ pub(crate) fn owner_cleanup_quarantine_expiry_fixture(half: Option<bool>) {
     );
 }
 
+#[path = "test_lock_limits.rs"]
+mod test_lock_limits;
 #[path = "test_overflow.rs"]
 mod test_overflow;
 #[path = "test_part_0.rs"]

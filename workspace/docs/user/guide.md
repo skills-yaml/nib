@@ -666,6 +666,11 @@ Native namespace staging resumes only when its exact identity-bound receipt is i
 content. Doctor preserves unmarked, mismatched, or extra-content staging byte-for-byte
 and reports its path; inspect it and remove only that exact directory before retrying.
 
+The command waits up to 5 seconds for its lock and then works for up to 60 seconds. If
+another process or thread holds the lock, the error says so. If the work itself takes
+longer, for example on a slow disk, the error asks you to run the same command again; it
+then continues where it stopped.
+
 ## Use
 
 ### One-Shot Task
