@@ -51,6 +51,29 @@ prevented, and affected projects are repaired when that is unambiguous.
 | AC-9 | An unfinished move in one profile root does not change how another root is migrated. | Test with two profile roots. |
 | AC-10 | Project memory from before profiles reaches the default profile when the folder is first opened directly, even if it was moved earlier as another project's profile root. It never replaces memory the profile has, and it is not given to a later default profile while the marker of an earlier one can be found. | Tests with a second profile root and with a changed default. |
 
+## Acceptance Evidence
+
+Recorded 2026-12-28 against `3cf6037bb048cdc21799e2db12a282a0111dc251`. "All platforms" means hosted CI run
+[52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) on Linux, macOS and Windows. Tests that create links or kill
+processes run on Linux and macOS only.
+
+- **AC-1: met.** The interruption tests load the profiles after a stop at each rename.
+- **AC-2: met.** Tests use folders made by the real task store and by a real agent turn.
+- **AC-3: met.** The migration, layout report and `nib doctor` tests follow the printed steps.
+- **AC-4: met.** `held_stores_follow_a_migration_without_losing_or_duplicating_writes`
+  passed on Windows: open stores postpone the move without a state record, and it
+  completes once they are closed.
+- **AC-5: met.** `an_unfinished_move_names_the_open_file_and_finishes_once_it_is_closed`
+  passed on Windows.
+- **AC-6: met.** Tests on Linux and macOS cover links; the independent data-integrity
+  review approved the change.
+- **AC-7: met for this revision.** The guide describes the behavior; `task docs:check`,
+  `task verify` on Linux and the hosted run passed, including Windows. The revision
+  delivered to `main` needs its own passing run.
+- **AC-8: met.** Lease, process record, heartbeat and doctor command tests.
+- **AC-9: met.** Test with two profile roots.
+- **AC-10: met.** Tests with a second profile root and with a changed default.
+
 ## Affected Areas
 
 `src/state_migration.rs`, `src/state_migration_liveness.rs`,
@@ -117,8 +140,7 @@ Rationale: The resume order and the rules for which copy gives way are recorded 
   1c57bef compiled and its library tests passed. The cause of the failure is in the test:
   it expected the short, non-canonical form of the user home and forward slashes, while
   nib's report was complete and correct. The test files after `doctor_cli` did not run on
-  Windows. AC-4, AC-5 and the Windows part of AC-7 stay open until a full Windows run of
-  the final candidate passes.
+  Windows, so this run left AC-4, AC-5 and the Windows part of AC-7 open.
 - **2026-12-28:** The doctor tests now expect the canonical paths nib prints. With a
   temporary directory written in a non-canonical form, both tests that compare these
   paths failed on Linux before this change and pass with it.
@@ -145,6 +167,15 @@ Rationale: The resume order and the rules for which copy gives way are recorded 
   permissions name the path and a step; tests do that step for the common ones and start
   again. If a "state moved" marker cannot be written when nothing is left to move, nib
   starts, and every later start tries again. The kill tests completed again at every step.
+- **2026-12-28:** The independent data-integrity review approved the range
+  7d946c7..3cf6037 without blocking findings.
+- **2026-12-28:** Full CI run [52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) (unmodified workflow) passed for 3cf6037
+  on Linux, macOS and Windows with no failed test. It tested the merge of 3cf6037 into
+  `main`, whose files are identical to 3cf6037. The 21 tests that failed on Windows before
+  all pass there. `task verify` on 3cf6037 passed on Linux: 2,226 tests, no failures.
+- Known follow-ups from the review, not fixed: the message for a full disk does not name a
+  step; the reason why a "state moved" marker could not be written is not shown to the
+  user; `nib doctor` prints paths that start with `\\?\` on Windows.
 - Known limits: two copies that both hold user content are not merged. An older nib process
   that starts between the check and the first rename can still use the old folder. A
   detached background worker or sleeping timer of an older nib is not detected. nib
@@ -156,4 +187,5 @@ Rationale: The resume order and the rules for which copy gives way are recorded 
   found, and a new default profile gets a copy of the older memory. If nib cannot inspect a
   profile folder, it starts without copying older memory, also later, and `nib doctor` does
   not name that memory until the folder is readable. A broken or unsupported `state.toml`
-  still stops nib; the message names the file but no repair.
+  still stops nib; the message names the file but no repair. After a failed marker write,
+  older versions are not kept out until a later start succeeds.

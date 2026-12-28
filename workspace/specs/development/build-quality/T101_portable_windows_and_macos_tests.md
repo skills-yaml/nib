@@ -33,6 +33,20 @@ also accepts a connection without waiting for it and failed once on macOS.
 | AC-3 | The fixture waits for its connection for a limited time. | Repeated local runs and hosted macOS CI. |
 | AC-4 | No product code changes, and the full gates pass, including Windows before main delivery. | Diff review, `task verify` and hosted CI. |
 
+## Acceptance Evidence
+
+Recorded 2026-12-28 against `3cf6037bb048cdc21799e2db12a282a0111dc251`. Hosted CI run [52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) passed on Linux,
+macOS and Windows.
+
+- **AC-1: met.** The affected tests ran and passed on Windows. The only ignored tests there
+  are the opt-in qualification tests for live models and the release binary.
+- **AC-2: met.** `edits_and_rewind_work_when_git_converts_line_endings` passed on all platforms.
+- **AC-3: met.** The fixture test passed in 50 repeated local runs on Linux and in the hosted
+  macOS run.
+- **AC-4: met for this revision.** The changes of this task are in test code only;
+  `task verify` on Linux and the hosted run passed, including Windows. The revision
+  delivered to `main` needs its own passing run.
+
 ## Affected Areas
 
 Tests under `src/config`, `src/integrations/mcp_server`, `src/tools/delegation`,
@@ -71,3 +85,7 @@ Rationale: Test corrections record no new durable decision.
 ## Evidence and Lifecycle Events
 
 - **2026-12-27:** Created in development after Windows CI run 52099482678 and macOS CI run 52104365100.
+- **2026-12-28:** An independent review approved this task at e02a61b. The later follow-up
+  was read in the T099 reviews and found correct.
+- **2026-12-28:** Full CI run [52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) (unmodified workflow) passed for 3cf6037
+  on Linux, macOS and Windows, and `task verify` passed on Linux with 2,226 tests.

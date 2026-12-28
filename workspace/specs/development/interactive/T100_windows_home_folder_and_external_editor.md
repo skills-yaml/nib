@@ -38,6 +38,23 @@ editor opens or explains why it cannot.
 | AC-5 | If the private folder cannot be prepared, the draft is kept and the reason is shown. | Independent review. |
 | AC-6 | The user guide describes the lookup, and the full gates pass, including Windows before main delivery. | `task docs:check`, `task verify` and hosted CI. |
 
+## Acceptance Evidence
+
+Recorded 2026-12-28 against `3cf6037bb048cdc21799e2db12a282a0111dc251`. Hosted CI run [52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) passed on Linux,
+macOS and Windows.
+
+- **AC-1: met.** The skill command, catalog and discovery tests without `HOME` passed on all
+  platforms.
+- **AC-2: met.** `global_instructions_use_the_user_folder_without_home` passed on all platforms.
+- **AC-3: met.** The home lookup tests passed on all platforms.
+- **AC-4: met.** `editor_opens_with_a_powershell_7_module_path` passed on Windows. It prepares
+  the real private folder; a test function stands in for the editor program.
+- **AC-5: met.** Confirmed by independent review.
+  `private_editor_directory_failure_shows_a_bounded_reason` checks the text.
+- **AC-6: met for this revision.** The guide describes the lookup; `task docs:check`,
+  `task verify` on Linux and the hosted run passed, including Windows. The revision
+  delivered to `main` needs its own passing run.
+
 ## Affected Areas
 
 `src/paths.rs`, `src/skill_cmd.rs`, `src/context/skill_catalog.rs`,
@@ -89,3 +106,7 @@ Rationale: The shared home lookup rule is recorded in
 - **2026-12-27:** Review follow-up: a project in a home folder that is reached through a
   link read its `AGENTS.md` twice, and the folder label was wrong with an empty `HOME`.
   The tests for both failed before the fix and pass with it.
+- **2026-12-28:** An independent review approved this task at e02a61b. The later follow-up
+  was read in the T099 reviews and found correct.
+- **2026-12-28:** Full CI run [52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) (unmodified workflow) passed for 3cf6037
+  on Linux, macOS and Windows, and `task verify` passed on Linux with 2,226 tests.
