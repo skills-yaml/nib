@@ -1183,6 +1183,8 @@ fn an_unfinished_subagent_without_its_cleanup_lease_needs_recovery() {
             assert_eq!(saved.status, "running", "{case}");
             let result = saved.result.expect("recovery evidence");
             assert_eq!(result["cleanup_verified"], false, "{case}: {result}");
+            // The first read changes the scope's status, so the second one
+            // reports a different status in its reason.
             if round == 0 {
                 let error = result["error"].as_str().expect("reason");
                 assert!(error.contains(&found), "{case}: {error}");

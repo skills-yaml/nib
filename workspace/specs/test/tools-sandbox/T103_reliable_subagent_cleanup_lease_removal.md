@@ -21,7 +21,7 @@ reader that has just found the lease can then fail to open it. Effects:
   work was complete. Its worktree was kept.
 - **From reading:** listing subagents, messaging one and merging one can fail once and
   work on a retry. On macOS and Windows the affected subagent would stay `running` with
-  `recovery_required`.
+  `recovery_required` (wrong, corrected below).
 - **Correction of 2026-12-28:** the last sentence above was wrong. This code cannot start
   subagents on macOS and Windows, because `ProcessScopeBackend::production()` always refuses
   there. It can matter on those systems only for records created elsewhere or by an older
@@ -114,9 +114,9 @@ the merge:
 - In the real delegation flow, with the same temporary pause as under "Problem and
   Outcome", both subagents kept their summaries.
 - The test for AC-3 passed without a product change. To show that it can fail, the code was
-  changed temporarily in two ways, and it failed both times: when the missing lease was
-  ignored, no outcome was reported; when it was treated as proof of cleanup, the subagent was
-  recorded as `failed`.
+  changed temporarily in two ways, and the test failed both times. When the missing lease was
+  ignored, no outcome was reported. When it was accepted for automatic recovery, the scope
+  was marked complete with a proof of cleanup, and reading the subagent failed with an error.
 - In the two quarantine tests for AC-4 the limit now also covers taking the lock, so it is
   longer; no assertion changed.
 
