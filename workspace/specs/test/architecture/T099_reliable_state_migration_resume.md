@@ -170,8 +170,10 @@ Rationale: The resume order and the rules for which copy gives way are recorded 
   profile loading was then checked. The tests for the refusals that were wrong failed
   before the fix and pass with it. The refusals that remain for files, folders and
   permissions name the path and a step; tests do that step for the common ones and start
-  again. If a "state moved" marker cannot be written when nothing is left to move, nib
-  starts, and every later start tries again. The kill tests completed again at every step.
+  again. If a "state moved" marker cannot be written while the only entries left in the
+  project are ones that cannot be moved, such as conflicting copies, nib starts, and every
+  later start tries again. If no entry is left at all, nib stops, and the message names the
+  folder and a step that works. The kill tests completed again at every step.
 - **2026-12-28:** The independent data-integrity review approved the range
   7d946c7..3cf6037 without blocking findings.
 - **2026-12-28:** Full CI run [52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) (unmodified workflow) passed for 3cf6037
