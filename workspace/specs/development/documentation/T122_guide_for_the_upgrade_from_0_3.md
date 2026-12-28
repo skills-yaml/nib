@@ -2,7 +2,7 @@
 
 State: development
 Primary Feature: documentation
-Status Rationale: Active documentation work on 2026-12-28; the guide and the notice were tried on Linux with 0.3.1 and 0.8.3 and approved after two corrections; planned for the same patch as T112, T114 and T115, which is not reserved yet; integration remains pending.
+Status Rationale: Active documentation work on 2026-12-28; the guide and the notice were tried on Linux with 0.3.1 and 0.8.3 and approved after two corrections; a section about blocked subagents was added and tried, and its review is pending; planned for the same patch as T112, T114 and T115, which is not reserved yet; integration remains pending.
 
 ## Problem and Outcome
 
@@ -20,6 +20,10 @@ losing the text of timers, private settings or a teammate's file.
   `.nib/config.toml` is in Git" and "If nib stops with "atomic state target"".
 - The steps for going back and the related sentences in "Runtime state from older versions" and
   "Configuration layers".
+- The section "If subagents fail with "requiring exact physical recovery"". It is not about the
+  upgrade, but it is a manual repair like the section before it, so it is delivered here.
+  [T123](../../backlog/tools-sandbox/T123_recover_state_left_by_an_interrupted_operation.md) records
+  what nib itself should do.
 - A short notice for users that points to the guide. It is kept outside the repository; the
   owner of the project decides whether and where to publish it.
 
@@ -46,6 +50,25 @@ folders and made-up keys.
 | AC-6 | The steps for "atomic state target" let nib start again without loss. | Tried at all 5 points at which a kill caused this message. |
 | AC-7 | The guide and the notice name the tested versions and systems. | Reading. |
 | AC-8 | An independent reviewer can follow the guide literally. | Review; see the events below. |
+| AC-9 | After the steps for "requiring exact physical recovery", subagents can be listed and started again. | Tried with the published 0.8.3; see the table below. |
+
+### Trial for AC-9
+
+On Linux on 2026-12-28, with the published 0.8.3, a temporary home folder and nib's MCP server. In
+every run, nib was killed during a real start, after the worktree was created. For the cases with a
+registration, it was killed again while it removed the Git registration.
+
+| Renamed folder | Files | Result |
+| --- | --- | --- |
+| Worktree; the list reached its limit of 3 seconds | 40,000 | works after one move |
+| Git registration | 200 | works after one move |
+| Git registration, two of its files also deleted by hand | 200 | works after one move |
+| Git registration, then the worktree | 40,000 | works after two moves |
+
+The last case gave the same result with a debug build of `b2e101b`. After each repair a new
+subagent started, and no renamed folder or preparation file remained. In one more run the folder was
+moved while nib was open, and that worked too; the guide still says to close nib. The command for the
+64 characters gave the right name each time.
 
 ## Affected Areas
 
@@ -70,6 +93,8 @@ folders and made-up keys.
 - **Not tried:** macOS, Windows and other shells than those of Linux; profiles with a `state_dir`
   outside the usual place; going back with several profiles or with sessions from before
   profiles; the last `git restore` before a second upgrade.
+- **Not tried for blocked subagents:** macOS and Windows; several blocked starts at once; a move to
+  another disk.
 - **From reading:** Grok, OpenRouter and Meta accept `api`, and a missing `api` means
   `chat_completions`.
 - **Later versions:** the steps were tried with 0.8.3. A change of the state move or of the
@@ -99,4 +124,6 @@ Rationale: The guide holds the steps, and T113 and T116 hold the open problems. 
   the notice were then approved.
 - **2026-12-28:** This record was created afterwards, because the guide had no active spec of its
   own. No version reserved.
+- **2026-12-28:** The section about blocked subagents was added after the trial above. Its
+  independent review is pending.
 - **Open:** `task versions:check` refuses a development spec whose version is not reserved.

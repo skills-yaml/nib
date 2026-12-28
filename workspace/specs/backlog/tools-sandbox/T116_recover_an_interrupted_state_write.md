@@ -10,12 +10,14 @@ file is missing or its old version remains beside it, and nib refuses to continu
 ways into this state:
 
 - nib is killed during the replacement.
-- From reading: a time limit expires during the replacement while nib keeps running. nib then
-  reports an error, and the state remains. If the new file is already in place and its old
+- In versions without T120: a time limit expires during the replacement while nib keeps running.
+  nib then reports an error, and the state remains. If the new file is already in place and its old
   version remains, the file can be read, but every later save refuses.
 
-T120 changes the replacement so that a time limit no longer leaves this state. It does not
-repair files that are already in it, and it does not cover a kill. Both stay in this record.
+[T120](../../development/tools-sandbox/T120_complete_the_replacement_of_a_state_file.md)
+lets the replacement finish, so an expired time limit no longer leaves this state. It reproduced the
+state on Linux. It does not repair files that are already in it, and it does not cover a kill. Both
+stay in this record.
 
 **Observed on Linux on 2026-12-28:**
 
@@ -48,7 +50,9 @@ names the file and the step that repairs it.
 
 - Recovering while another process may be writing.
 - Deleting a version whose origin is not proven.
-- Changing how files are written or stored; T120 changes what a time limit may interrupt.
+- Changing how files are written or stored. T120 already changes what a time limit may interrupt.
+- Unfinished deletions and the session folder of a launch;
+  [T123](T123_recover_state_left_by_an_interrupted_operation.md) records them.
 
 ## Acceptance Criteria
 

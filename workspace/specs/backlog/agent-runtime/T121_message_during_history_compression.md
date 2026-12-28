@@ -77,7 +77,8 @@ Proposed direction, from reading only:
 1. Write the failing tests and correct this record if a case does not fail.
 2. Confirm that the end of the summary is always taken from the messages the model read. A
    comment in the code gives this as the reason for the strict check.
-3. Accept added messages, and continue without a summary in the other cases.
+3. Accept added messages, and continue without a summary in the other cases. Limit repeats where
+   `src/agent/loop/inner.rs` counts the turn of a compression (see Risks).
 4. Give a refused summary its own error.
 5. Reserve and apply a patch version, obtain independent review and run the final gates.
 
@@ -95,7 +96,10 @@ Proposed direction, from reading only:
   never learn of it. AC-2 checks this.
 - **Too long history:** without a summary, the next request can exceed the limit of the model.
   The existing limit check must still stop it with its own message.
-- **Repeated cost:** each dropped summary was paid for. AC-6 limits this.
+- **Repeated cost:** each dropped summary was paid for. AC-6 limits this. From reading,
+  `src/agent/loop/inner.rs` counts a turn for the compression only when it succeeds
+  (`if let Some(report) = compression`). If the run continues after a dropped summary, that request
+  would not count, so this is the place to limit repeats.
 - **Rollback:** revert the change; no saved format changes.
 
 ## Version Impact

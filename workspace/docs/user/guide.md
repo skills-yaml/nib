@@ -186,6 +186,37 @@ when you no longer need it.
 To return to 0.3.x, follow the steps for going back under
 [Runtime state from older versions](#runtime-state-from-older-versions).
 
+#### If subagents fail with "requiring exact physical recovery"
+
+This can also happen without an upgrade. When the start of a subagent fails or nib is killed
+during it, mostly in a large repository, nib may not finish deleting the worktree it had
+created. Listing and starting subagents in this project then fails with "persisted cleanup
+quarantine requiring exact physical recovery" and a path. The path no longer exists, because
+nib had already renamed the folder. These steps were tried on Linux with 0.8.3, not on macOS
+or Windows.
+
+1. If the error says "deadline exceeded" and names no path, list the subagents once more.
+2. Close every nib that runs in this project.
+3. Open the folder that contains the path from the error. It is either a
+   `worktrees/subagents` folder in nib's state folder or `.git/worktrees` in your project.
+   Look for a folder whose name is `.nib-cleanup-` followed by 64 characters. It is hidden;
+   `ls -A` shows it.
+4. Move it to a place outside nib's state folder and outside `.git`. Do not delete it yet,
+   and do not rename it back.
+5. Start nib and list the subagents. If an error names another path, repeat the steps for
+   that path. In a large repository this can happen once more.
+6. When the list works, check that the moved folder holds nothing you need. Parts of it may
+   already be missing. Then delete it.
+
+If there are several such folders, this command prints the 64 characters of the right one on
+Linux. Replace `NAME` with the last part of the path in the error:
+
+```bash
+printf 'nib-cleanup-quarantine-v1\0%s' 'NAME' | sha256sum
+```
+
+Do not delete nib's own files to repair this.
+
 ## Project Setup
 
 Run `nib` from the configured profile root, normally the Git top-level directory.

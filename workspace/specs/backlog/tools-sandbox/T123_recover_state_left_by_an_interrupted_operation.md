@@ -35,6 +35,10 @@ renamed folder from then on, and every list and start in that project fails.
 - After a restart: "persisted cleanup quarantine requiring exact physical recovery". It names the
   original path, not the renamed folder.
 
+**Until this is fixed,** the user guide describes a repair by hand: move the renamed folder away. It
+was tried on Linux; see
+[T122](../../development/documentation/T122_guide_for_the_upgrade_from_0_3.md).
+
 **What can be lost, from reading:** a worktree that was never handed to a subagent holds no work of
 a subagent. nib does not check for files that somebody else put there; they are deleted with it. A
 renamed and possibly half deleted folder remains. Before
@@ -197,3 +201,4 @@ Rationale: This proposal records no durable decision. Reset to pending when deve
 - **2026-12-28:** Planning recorded the direction, the conditions for a deletion and the open
   decisions D1 to D3, and moved the rarer leftovers to a later spec. T124 corrects the loss of work
   that was found during this planning.
+- **2026-12-28:** A repair by hand was tried on Linux and added to the user guide with T122.
