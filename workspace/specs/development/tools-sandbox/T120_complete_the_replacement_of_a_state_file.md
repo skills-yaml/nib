@@ -2,7 +2,7 @@
 
 State: development
 Primary Feature: tools-sandbox
-Status Rationale: Active implementation on 2026-12-28 after a macOS CI failure of the 0.8.4 candidate and a reproduction on Linux; the defect is older than 0.8.4; member of patch 0.8.4 (nib-folder-name-fixes) without another bump; the first review was answered with a second revision; repeated independent data-integrity review and integration remain pending.
+Status Rationale: Active implementation on 2026-12-28 after a macOS CI failure of the 0.8.4 candidate and a reproduction on Linux; the defect is older than 0.8.4; member of patch 0.8.4 (nib-folder-name-fixes) without another bump; independent data-integrity review approved the second revision at 693faeb; it ships with a known block after a failed start in a large repository, which T123 covers; integration remains pending.
 
 ## Problem and Outcome
 
@@ -193,12 +193,31 @@ in `src/daemons/state/test_part_0.rs`, `src/tools/delegation/test_part_3.rs` and
 - **A crash is not covered:** when nib is killed between these steps, the states above can still
   occur.
 - **Not fixed: an expired limit while a worktree is deleted.** nib renames the worktree folder or
-  its Git registration before it deletes the content. If the limit itself expires in between, every
-  later cleanup refuses the renamed folder ("persisted cleanup quarantine requiring exact physical
-  recovery"), also when it is repeated. Observed with limits chosen to end during the deletion: 2 of
-  100 runs with limits from 0 to 99 ms, and 13 of 100 with limits from 35 to 55 ms. From reading,
-  this stops listing and starting subagents in that project. It is older than this change, and
-  existing tests require that such a folder is kept, so it needs its own design (T123).
+  its Git registration before it deletes the content. If the limit ends in between, every later
+  cleanup refuses the renamed folder, and listing and starting subagents in that project fails from
+  then on.
+  - **Trigger:** the start of a subagent fails, or nib is killed, after its worktree is created and
+    before it is handed over. The next list or start then deletes the worktree, with a fixed limit
+    of 3 seconds. Starts that succeed are not affected; one with 40,000 files worked.
+  - **It depends on the size of the repository.** After the trigger, a large repository is blocked
+    nearly every time. Measured with the production limit on one Linux machine, with small files on
+    a local disk:
+
+    | Files | Unoptimized build | Optimized build |
+    | --- | --- | --- |
+    | 10,000 | works | works |
+    | 20,000 | blocked | works, right at the limit (3.02 s) |
+    | 40,000 | blocked | blocked |
+
+    A slower disk is expected to block with fewer files. In a whole run with 20,000 files, the first
+    list failed after 3 seconds, and so did the next three.
+  - In a small repository, limits chosen to end during the deletion also caused it: 2 of 100 runs
+    with limits from 0 to 99 ms, and 13 of 100 from 35 to 55 ms. These numbers show only that the
+    gap exists, not how often it is hit.
+  - From reading, no work is lost, but a renamed and possibly half deleted folder remains.
+  - It is older than this change, and existing tests require that such a folder is kept. 0.8.4 ships
+    with it, and [T123](../../backlog/tools-sandbox/T123_recover_state_left_by_an_interrupted_operation.md)
+    follows next.
 - **An expired limit while a state file is deleted:** `remove_file_if_matches_with_guard`
   (`src/daemons/state/split_00.rs`) renames the file before it removes it, and the renamed file can
   remain. From reading in the review, owner leases, subagent records, preparation files, session
@@ -233,3 +252,6 @@ is moved is recorded in
 - **2026-12-28:** The first independent review confirmed the replacement at `ce22974` and requested
   changes: an expiry just after the temporary file is created blocked all process scopes of the
   project. The second revision fixes this and the other positions in the second table.
+- **2026-12-28:** The second independent review approved the revision at `693faeb` and measured the
+  remaining worktree block in large repositories. Decision: 0.8.4 ships with this block documented,
+  and T123 comes next.
