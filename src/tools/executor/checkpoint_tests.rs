@@ -46,11 +46,14 @@ fn rewind(root: &Path, store: &SessionStore, session_id: &str, checkpoint: Optio
     }
 }
 
-fn commit_fixture(root: &Path) {
+/// `autocrlf` is set explicitly: Git for Windows converts line endings by
+/// default.
+fn commit_fixture(root: &Path, autocrlf: &str) {
     for arguments in [
         vec!["init", "--quiet"],
         vec!["config", "user.email", "nib-tests@example.invalid"],
         vec!["config", "user.name", "nib tests"],
+        vec!["config", "core.autocrlf", autocrlf],
         vec!["add", "a.txt"],
         vec!["commit", "--quiet", "-m", "initial"],
     ] {
@@ -77,7 +80,7 @@ async fn applied_patches_are_checkpointed_per_turn_and_rewound() {
     let _home = TestNibHome::isolated();
     let root = tempfile::tempdir().expect("root");
     std::fs::write(root.path().join("a.txt"), "one\n").expect("seed");
-    commit_fixture(root.path());
+    commit_fixture(root.path(), "false");
     let store = SessionStore::new(root.path());
     let session = store.create_session_with_id("checkpoint-session");
     let config = ExecutionConfig {
@@ -176,6 +179,63 @@ async fn applied_patches_are_checkpointed_per_turn_and_rewound() {
         std::fs::read_to_string(workspace.join("a.txt")).expect("a"),
         "three\n"
     );
+}
+
+/// With `core.autocrlf=true`, `git apply` writes the edited file with CRLF line
+/// endings. Edits, the stale-write check and rewind still work.
+#[tokio::test]
+async fn edits_and_rewind_work_when_git_converts_line_endings() {
+    let _home = TestNibHome::isolated();
+    let root = tempfile::tempdir().expect("root");
+    let file = root.path().join("a.txt");
+    std::fs::write(&file, "one\n").expect("seed");
+    commit_fixture(root.path(), "true");
+    let store = SessionStore::new(root.path());
+    let session = store.create_session_with_id("autocrlf-session");
+    let config = ExecutionConfig {
+        plan_mode: false,
+        ..ExecutionConfig::default()
+    };
+    let mut executor = ToolExecutor::new(root.path().to_path_buf(), config)
+        .with_session_store(store.clone())
+        .with_auto_approve(true);
+
+    ask(&store, &session.id, root.path(), "change a twice");
+    read_file(&mut executor, root.path(), &session.id, "a.txt").await;
+    for (before, after) in [("one", "two"), ("two", "three")] {
+        let edit = format!("--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-{before}\n+{after}\n");
+        let applied = executor
+            .execute(
+                patch(root.path(), &session.id, &edit, false),
+                Some(&session.id),
+            )
+            .await;
+        assert!(applied.success, "{applied:?}");
+        assert_eq!(
+            std::fs::read(&file).expect("edited file"),
+            format!("{after}\r\n").into_bytes()
+        );
+    }
+
+    // Another program changes the file; the patch would still apply.
+    let changed = b"three\r\nuser note\r\n";
+    std::fs::write(&file, changed).expect("outside change");
+    let stale = "--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n-three\n+four\n user note\n";
+    let refused = executor
+        .execute(
+            patch(root.path(), &session.id, stale, false),
+            Some(&session.id),
+        )
+        .await;
+    assert_eq!(
+        refused.error.as_deref(),
+        Some("file changed since you read it; re-read a.txt and retry")
+    );
+    assert_eq!(std::fs::read(&file).expect("unchanged file"), changed);
+
+    let output = rewind(root.path(), &store, &session.id, Some(1));
+    assert!(output.contains("Restored: a.txt"), "{output}");
+    assert_eq!(std::fs::read(&file).expect("restored file"), b"one\n");
 }
 
 #[test]

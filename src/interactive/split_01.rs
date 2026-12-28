@@ -1829,9 +1829,7 @@ pub(crate) fn truncate_display_cells(value: &str, max_cells: usize) -> String {
 }
 
 pub(crate) fn folder_label(path: &Path) -> String {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from);
+    let home = crate::paths::NibPaths::home_dir();
     if let Some(home) = home.as_ref() {
         if let Ok(rest) = path.strip_prefix(home) {
             if rest.as_os_str().is_empty() {

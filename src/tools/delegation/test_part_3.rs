@@ -1661,8 +1661,24 @@ async fn delegation_accepts_a_dos_short_project_root_and_persists_canonical_owne
     .expect("delegate through DOS short root");
     let id = started["subagent_id"].as_str().expect("subagent id");
     let record = get_subagent_record(&short_root, id).expect("delegation record");
-    assert!(record.worktree_path.starts_with(&canonical_root));
+    assert!(record
+        .worktree_path
+        .starts_with(crate::paths::NibPaths::project_state(&canonical_root)));
     assert!(!record.worktree_path.starts_with(&short_root));
+    // The worktree receipt keeps the project folder.
+    let receipts =
+        crate::paths::NibPaths::project_state(&canonical_root).join("worktree-ownership");
+    let roots: Vec<PathBuf> = std::fs::read_dir(receipts)
+        .expect("receipts")
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let bytes = std::fs::read(entry.path()).ok()?;
+            serde_json::from_slice::<serde_json::Value>(&bytes).ok()
+        })
+        .filter(|receipt| receipt["logical_id"] == id)
+        .map(|receipt| PathBuf::from(receipt["project_root"].as_str().expect("project root")))
+        .collect();
+    assert_eq!(roots, [canonical_root.clone()]);
 
     match resolve_subagent_cancellation_async(&short_root, id).await {
         CancelSubagentResolution::Cancelled { .. } | CancelSubagentResolution::Terminal { .. } => {}

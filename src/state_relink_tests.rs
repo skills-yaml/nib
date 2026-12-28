@@ -59,6 +59,20 @@ impl Folder {
     }
 }
 
+/// Copies a folder of plain files and folders.
+fn copy_folder(from: &Path, to: &Path) {
+    fs::create_dir(to).expect("copied folder");
+    for entry in fs::read_dir(from).expect("folder") {
+        let entry = entry.expect("entry");
+        let destination = to.join(entry.file_name());
+        if entry.file_type().expect("file type").is_dir() {
+            copy_folder(&entry.path(), &destination);
+        } else {
+            fs::copy(entry.path(), &destination).expect("copied file");
+        }
+    }
+}
+
 fn unique_name() -> String {
     format!("proj-{}", uuid::Uuid::new_v4().simple())
 }
@@ -156,13 +170,7 @@ fn a_copy_keeps_its_own_state_and_is_never_relinked() {
         .canonicalize()
         .unwrap()
         .join(original.root.file_name().unwrap());
-    assert!(std::process::Command::new("cp")
-        .arg("-a")
-        .arg(&original.root)
-        .arg(&copy_root)
-        .status()
-        .expect("cp")
-        .success());
+    copy_folder(&original.root, &copy_root);
     let copy = Folder {
         _parent: copy_parent,
         root: copy_root,

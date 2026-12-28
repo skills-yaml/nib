@@ -316,7 +316,8 @@ fn a_legacy_project_config_migrates_once_and_keeps_its_original() {
         Some(legacy[0].display().to_string().as_str())
     );
     let settings_path = project_settings_path(root.path()).expect("settings path");
-    assert!(settings_path.starts_with(home.directory.path().join("projects")));
+    let user_home = home.directory.path().canonicalize().expect("user home");
+    assert!(settings_path.starts_with(user_home.join("projects")));
     assert!(settings_path.with_file_name("project.toml").is_file());
     #[cfg(unix)]
     {

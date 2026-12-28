@@ -26,6 +26,8 @@ pub(super) fn shared_folder() -> (tempfile::TempDir, PathBuf) {
         &["config", "user.email", "nib-tests@example.invalid"],
     );
     git(&main, &["config", "user.name", "nib tests"]);
+    // Git for Windows converts line endings by default.
+    git(&main, &["config", "core.autocrlf", "false"]);
     git(&main, &["add", "a.txt"]);
     git(&main, &["commit", "--quiet", "-m", "initial"]);
     let shared = repository.path().join("shared");

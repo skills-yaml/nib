@@ -97,6 +97,10 @@ fn task_file(root: &Path) -> PathBuf {
     NibPaths::profile_state(root, "default").join("daemons/tasks/held-task.json")
 }
 
+fn user_state(root: &Path) -> PathBuf {
+    NibPaths::user_state_dir(root).expect("user state")
+}
+
 fn legacy_sessions(root: &Path) -> PathBuf {
     root.join(".nib/profiles/default/sessions")
 }
@@ -135,72 +139,90 @@ fn backup_session(root: &Path) -> String {
 
 #[test]
 fn held_stores_follow_a_migration_without_losing_or_duplicating_writes() {
-    let project = held_project();
+    let HeldProject {
+        _home,
+        _directory,
+        root,
+        sessions,
+        tasks,
+    } = held_project();
     assert!(
-        matches!(migrate(&project.root), StateMigration::Deferred(_)),
+        matches!(migrate(&root), StateMigration::Deferred(_)),
         "a live heartbeat defers migration"
     );
-    project
-        .sessions
+    sessions
         .record_event("held", "deferred", serde_json::json!({"n": 2}))
         .expect("write while migration is deferred");
-    assert!(legacy_sessions(&project.root).join("held.json").is_file());
-    assert!(!NibPaths::user_state_dir(&project.root)
-        .expect("user state")
-        .join("state.toml")
-        .exists());
+    assert!(legacy_sessions(&root).join("held.json").is_file());
+    assert!(!user_state(&root).join("state.toml").exists());
 
-    fs::remove_dir_all(project.root.join(".nib/profiles/default/presence")).expect("presence");
-    assert!(
-        matches!(migrate(&project.root), StateMigration::Moved(_)),
-        "the second process migrates once the project is idle"
-    );
+    fs::remove_dir_all(root.join(".nib/profiles/default/presence")).expect("presence");
+    let mut before_the_move = vec!["before", "deferred"];
+    // Windows cannot rename what a process has open, so there the move waits
+    // until the stores are closed; elsewhere they follow it.
+    let (sessions, tasks) = if cfg!(windows) {
+        assert!(
+            matches!(
+                migrate(&root),
+                StateMigration::Deferred(reason) if reason.contains("another program has")
+            ),
+            "open stores defer the move"
+        );
+        assert!(!user_state(&root).join("state.toml").exists());
+        sessions
+            .record_event("held", "open", serde_json::json!({"n": 2}))
+            .expect("write while the move waits for the stores");
+        before_the_move.push("open");
+        drop((sessions, tasks));
+        assert!(matches!(migrate(&root), StateMigration::Moved(_)));
+        let daemons = NibPaths::profile_state(&root, "default").join("daemons");
+        (
+            live_session_store(&root),
+            DurableTaskStore::at_daemon_dir(daemons).expect("moved task store"),
+        )
+    } else {
+        assert!(
+            matches!(migrate(&root), StateMigration::Moved(_)),
+            "the second process migrates once the project is idle"
+        );
+        (sessions, tasks)
+    };
+    let expected = [before_the_move, vec!["after", "after"]].concat();
 
-    project
-        .sessions
+    sessions
         .record_event("held", "after", serde_json::json!({"n": 3}))
         .expect("session write after migration");
-    project
-        .sessions
+    sessions
         .record_event("held", "after", serde_json::json!({"n": 4}))
         .expect("second session write after migration");
-    let failed = project
-        .tasks
+    let failed = tasks
         .fail_prepared("held-task", "stopped".to_string())
         .expect("task write after migration");
 
-    assert!(!legacy_sessions(&project.root).exists());
-    assert!(!legacy_daemons(&project.root).exists());
-    assert_eq!(
-        event_kinds(&project.sessions),
-        ["before", "deferred", "after", "after"]
-    );
-    assert_eq!(
-        event_kinds(&live_session_store(&project.root)),
-        ["before", "deferred", "after", "after"]
-    );
-    let backup = backup_session(&project.root);
+    assert!(!legacy_sessions(&root).exists());
+    assert!(!legacy_daemons(&root).exists());
+    assert_eq!(event_kinds(&sessions), expected);
+    assert_eq!(event_kinds(&live_session_store(&root)), expected);
+    let backup = backup_session(&root);
     assert!(backup.contains("\"deferred\""), "{backup}");
     assert!(!backup.contains("\"after\""), "{backup}");
     assert_eq!(failed.status, "failed");
     assert_eq!(failed.error.as_deref(), Some("stopped"));
-    project
-        .tasks
+    tasks
         .audit_compensation_failure("held-task", "stop", "primary", "compensation")
         .expect("audit after migration");
-    let audit = NibPaths::profile_state(&project.root, "default").join("daemons/audit.jsonl");
+    let audit = NibPaths::profile_state(&root, "default").join("daemons/audit.jsonl");
     let audit_bytes = fs::read_to_string(&audit).expect("migrated audit");
     assert_eq!(audit_bytes.matches("compensation_failed").count(), 1);
-    assert!(!legacy_daemons(&project.root).exists());
-    let task_bytes = fs::read_to_string(task_file(&project.root)).expect("migrated task");
+    assert!(!legacy_daemons(&root).exists());
+    let task_bytes = fs::read_to_string(task_file(&root)).expect("migrated task");
     assert_eq!(task_bytes.matches("stopped").count(), 1);
-    let reread = DurableTaskStore::at_daemon_dir(
-        NibPaths::profile_state(&project.root, "default").join("daemons"),
-    )
-    .expect("reread store")
-    .get("held-task")
-    .expect("read task")
-    .expect("task");
+    let reread =
+        DurableTaskStore::at_daemon_dir(NibPaths::profile_state(&root, "default").join("daemons"))
+            .expect("reread store")
+            .get("held-task")
+            .expect("read task")
+            .expect("task");
     assert_eq!(reread.status, "failed");
     assert_eq!(reread.error.as_deref(), Some("stopped"));
 }

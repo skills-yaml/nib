@@ -2476,3 +2476,23 @@ fn configured_accept_edits_is_shown_in_the_chrome() {
         "{shown}"
     );
 }
+
+#[test]
+#[serial_test::serial]
+fn folder_label_ignores_an_empty_home() {
+    let user_folder = tempdir().expect("user folder");
+    let names = ["HOME", "USERPROFILE"];
+    let previous = names.map(std::env::var_os);
+    std::env::set_var("HOME", "");
+    std::env::set_var("USERPROFILE", user_folder.path());
+
+    let label = folder_label(&user_folder.path().join("x"));
+
+    for (name, value) in names.into_iter().zip(previous) {
+        match value {
+            Some(value) => std::env::set_var(name, value),
+            None => std::env::remove_var(name),
+        }
+    }
+    assert_eq!(label, "~/x");
+}

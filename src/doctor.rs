@@ -267,7 +267,7 @@ fn run_doctor_inner(project: &Path, fix: bool, confirm_no_legacy_processes: bool
     ] {
         match path {
             Some(path) => println!("  {label}: {} (exists: {})", path.display(), path.exists()),
-            None => println!("  {label}: unavailable (set NIB_HOME or HOME)"),
+            None => println!("  {label}: unavailable (set NIB_HOME, HOME or USERPROFILE)"),
         }
     }
 
@@ -382,13 +382,14 @@ fn run_doctor_inner(project: &Path, fix: bool, confirm_no_legacy_processes: bool
         }
         Err(error) => {
             println!("FAILED ({error})");
+            print_layout(project, &nib_cfg, None);
             println!("==========");
             println!("Doctor summary: Some checks FAILED.");
             return false;
         }
     };
 
-    print_layout(project);
+    print_layout(project, &nib_cfg, Some(&profile_registry));
 
     // 5. Skills Discoverability
     print!("Checking Skills discoverability... ");
@@ -396,13 +397,8 @@ fn run_doctor_inner(project: &Path, fix: bool, confirm_no_legacy_processes: bool
     for configured in &nib_cfg.skills.paths {
         shared_skill_paths.insert(resolve_path(project, configured));
     }
-    if let Some(home) = std::env::var_os("HOME") {
-        shared_skill_paths.insert(
-            PathBuf::from(home)
-                .join(".config")
-                .join("nib")
-                .join("skills"),
-        );
+    if let Some(home) = nib::paths::NibPaths::home_dir() {
+        shared_skill_paths.insert(home.join(".config").join("nib").join("skills"));
     }
     let mut skill_paths = shared_skill_paths.clone();
     for profile in profile_registry.all() {
@@ -574,20 +570,24 @@ fn run_doctor_inner(project: &Path, fix: bool, confirm_no_legacy_processes: bool
 /// Reports where this project's nib files are (T082): the user home, the
 /// session database, the runtime state, older files left in the project and
 /// other states this folder may belong to. Nothing here fails the doctor.
-fn print_layout(project: &Path) {
+fn print_layout(project: &Path, config: &NibConfig, registry: Option<&ProfileRegistry>) {
     print!("Checking nib layout... ");
     let report = match nib::state_migration::relink::layout_report(project) {
-        Ok(report) => report,
+        Ok(report) => without_configured_state(report, project, config),
         Err(error) => {
             println!("WARNING ({error})");
             return;
         }
     };
+    let older_memory = registry.and_then(|registry| registry.unused_project_memory(project));
     let pending = report.user_home.is_some() && !report.state_in_user_home;
     let interrupted = report.state_status.as_deref() == Some("moving");
     let attention = pending
         || interrupted
         || !report.not_imported.is_empty()
+        || !report.unmoved.is_empty()
+        || !report.replaced.is_empty()
+        || older_memory.is_some()
         || report.candidates.iter().any(|candidate| {
             matches!(
                 candidate.kind,
@@ -597,7 +597,7 @@ fn print_layout(project: &Path) {
     println!("{}", if attention { "WARNING" } else { "OK" });
     match &report.user_home {
         Some(home) => println!("  User home: {} (NIB_HOME overrides)", home.display()),
-        None => println!("  User home: unavailable (set NIB_HOME or HOME)"),
+        None => println!("  User home: unavailable (set NIB_HOME, HOME or USERPROFILE)"),
     }
     match (&report.database, report.sessions) {
         (Some(database), Some(sessions)) => println!(
@@ -620,6 +620,10 @@ fn print_layout(project: &Path) {
     );
     for line in &report.legacy {
         println!("  Legacy: {line}");
+    }
+    print_unused_copies(&report);
+    if let Some((older, new)) = &older_memory {
+        print_unused_memory(older, new, &report.state_dir);
     }
     print_kept_files(&report);
     // States of deleted folders accumulate; name a few of them.
@@ -665,6 +669,63 @@ fn print_layout(project: &Path) {
             "  ... and {} more states of folders that no longer exist",
             orphaned - MAX_ORPHANED_LINES
         );
+    }
+}
+
+/// The layout report without the state directories the configuration keeps in
+/// the project: nib uses them there.
+fn without_configured_state(
+    mut report: nib::state_migration::relink::LayoutReport,
+    project: &Path,
+    config: &NibConfig,
+) -> nib::state_migration::relink::LayoutReport {
+    let configured: Vec<PathBuf> = config
+        .profiles
+        .active
+        .iter()
+        .filter_map(|profile| {
+            let root = project.join(&profile.root).canonicalize().ok()?;
+            Some(root.join(profile.state_dir.as_ref()?))
+        })
+        .collect();
+    report
+        .unmoved
+        .retain(|entry| !configured.iter().any(|kept| entry.old.starts_with(kept)));
+    report
+}
+
+/// The copies nib does not use although they hold data, from the layout
+/// report, and how to use them.
+fn print_unused_copies(report: &nib::state_migration::relink::LayoutReport) {
+    for entry in report
+        .unmoved
+        .iter()
+        .filter(|entry| entry.both_hold_content)
+    {
+        let (old, new) = (entry.old.display(), entry.new.display());
+        println!(
+            "  Not used: {old} was not moved because {new} also holds data. nib uses {new}. To use the old copy instead: stop nib, move {new} to a folder outside {}, then start nib again.",
+            report.state_dir.display()
+        );
+    }
+    for folder in &report.replaced {
+        println!(
+            "  Kept aside: {} holds data written while nib replaced an unused folder. Move it elsewhere once you have checked it.",
+            folder.display()
+        );
+    }
+}
+
+/// The project memory from before profiles that no profile uses, and how to use
+/// it. With current memory the steps swap the two, so the text says so.
+fn print_unused_memory(older: &Path, new: &Path, state: &Path) {
+    let (state, has_memory) = (state.display(), std::fs::symlink_metadata(new).is_ok());
+    let (older, new) = (older.display(), new.display());
+    print!("  Not used: {older} holds project memory from before profiles that no profile uses. ");
+    if has_memory {
+        println!("nib uses the current memory in {new} and does not combine the two. To use the older memory instead of the current one: stop nib, move {new} to a folder outside {state}, move {older} to {new}, then start nib again; nib then no longer uses the current memory. To keep the current memory, move only {older} to a folder outside {state}.");
+    } else {
+        println!("To use it: stop nib, move {older} to {new}, then start nib again. If you do not need it, move {older} to a folder outside {state}.");
     }
 }
 
@@ -958,8 +1019,8 @@ fn resolve_path(project: &Path, configured: &Path) -> PathBuf {
         return configured.to_path_buf();
     }
     if let Ok(relative) = configured.strip_prefix("~") {
-        if let Some(home) = std::env::var_os("HOME") {
-            return PathBuf::from(home).join(relative);
+        if let Some(home) = nib::paths::NibPaths::home_dir() {
+            return home.join(relative);
         }
     }
     project.join(configured)
@@ -1163,6 +1224,26 @@ mod tests {
             .status()
             .expect("git init");
         assert!(status.success());
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn configured_home_paths_use_the_user_folder_without_home() {
+        let names = ["HOME", "USERPROFILE"];
+        let previous = names.map(std::env::var_os);
+        let user_folder = tempdir().expect("user folder");
+        std::env::remove_var("HOME");
+        std::env::set_var("USERPROFILE", user_folder.path());
+
+        let resolved = resolve_path(Path::new("project"), Path::new("~/skills"));
+
+        for (name, value) in names.into_iter().zip(previous) {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+        assert_eq!(resolved, user_folder.path().join("skills"));
     }
 
     #[test]

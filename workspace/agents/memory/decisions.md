@@ -1050,3 +1050,39 @@ launch folder and the profile root to be trusted and unpinned. A saved or config
 `full-access` is held by the pins of the profile root. Plain mode prints the posture
 after every session change. `/new` and `/clear` start from configured defaults, and
 subagents do not inherit the session's mode or sandbox.
+
+## 2026-12-27 - T099: an interrupted state move finishes first
+
+- Type: decision
+- Source: T099
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none; clarifies the T082 state migration
+
+Content:
+
+An unfinished state move finishes before anything else uses the state, and only
+the roots with an unfinished move resume early. If it cannot finish, loading the
+profiles fails with the reason; nib never runs on partly moved state. In a folder
+nib no longer runs in, leases and process records count only while their process
+lives. A destination gives way only when it holds nothing but folders, zero-length
+files, nib's own maintenance schedule and audit, or an unchanged copy of the older
+project memory; it is kept in `replaced-<time>`. Two copies with user content are
+never merged; `nib doctor` names them and the steps. The "state moved" marker is
+written first. On Windows a new move waits while its entries are open elsewhere,
+and an unfinished one asks the user to close them. Project memory from before
+profiles is copied only by the first profile migration of a folder, from `.nib` or
+from its moved place in the state directory. It never replaces memory a profile has.
+
+## 2026-12-27 - T100: one home folder lookup
+
+- Type: decision
+- Source: T100
+- Confidence: high
+- Review: independent exact-candidate review before delivery
+- Supersedes: none
+
+Content:
+
+User-level lookups use `NibPaths::home_dir`: `HOME`, then `USERPROFILE`, ignoring
+empty values.

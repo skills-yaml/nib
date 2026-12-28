@@ -275,8 +275,21 @@ pub struct ProfileRegistry {
 
 impl ProfileRegistry {
     pub fn load(base: &Path, config: &ProfilesConfig) -> Result<Self, ProfileError> {
-        let registry = Self::resolve(base, config, None)?;
-        migration::migrate_legacy_state(base, registry.default_profile())?;
+        let mut registry = Self::resolve(base, config, None)?;
+        let unfinished = registry.unfinished_state_moves(base)?;
+        if !unfinished.is_empty() {
+            // A stopped move finishes before anything below creates profile
+            // folders or copies older memory where its entries belong (T099).
+            // Only the stopped ones: the other roots still need the older
+            // profile migration first. One that cannot finish is an error.
+            registry.migrate_state_roots(&unfinished)?;
+            registry = Self::resolve(base, config, None)?;
+        }
+        migration::migrate_legacy_state(
+            base,
+            registry.default_profile(),
+            &registry.profile_state_dirs(),
+        )?;
         let state_before = registry.state_locations();
         if registry.migrate_project_state(base)? || registry.state_locations() != state_before {
             // The default state directories moved with the state, or the
@@ -285,6 +298,18 @@ impl ProfileRegistry {
             return Self::resolve(base, config, None);
         }
         Ok(registry)
+    }
+
+    /// The project memory from before profiles that no profile of `base` took,
+    /// and where the default profile keeps its memory.
+    pub fn unused_project_memory(&self, base: &Path) -> Option<(PathBuf, PathBuf)> {
+        migration::unused_project_memory(base, self.default_profile(), &self.profile_state_dirs())
+    }
+
+    fn profile_state_dirs(&self) -> Vec<PathBuf> {
+        self.all()
+            .map(|profile| profile.state_dir().to_path_buf())
+            .collect()
     }
 
     /// The folder a run started in `base` works in. Unlike [`Self::load`],
@@ -311,31 +336,51 @@ impl ProfileRegistry {
             .collect()
     }
 
-    /// Moves the legacy runtime state of the project and of every profile
-    /// root to the user home (T082 phase 3). Configured state directories
-    /// stay where they are. Returns whether anything moved.
-    fn migrate_project_state(&self, base: &Path) -> Result<bool, ProfileError> {
-        let keep: Vec<PathBuf> = self
-            .profiles
-            .values()
-            .filter(|profile| profile.configured_state)
-            .map(|profile| profile.state_dir.clone())
-            .collect();
+    /// The project folder and every other profile root.
+    fn state_roots(&self, base: &Path) -> Result<Vec<PathBuf>, ProfileError> {
         let mut roots = vec![base.canonicalize()?];
         for profile in self.profiles.values() {
             if !roots.contains(&profile.root_path) {
                 roots.push(profile.root_path.clone());
             }
         }
+        Ok(roots)
+    }
+
+    /// The roots whose state move stopped before it finished.
+    fn unfinished_state_moves(&self, base: &Path) -> Result<Vec<PathBuf>, ProfileError> {
+        let mut unfinished = Vec::new();
+        for root in self.state_roots(base)? {
+            if crate::state_migration::is_move_unfinished(&root).map_err(ProfileError::Migration)? {
+                unfinished.push(root);
+            }
+        }
+        Ok(unfinished)
+    }
+
+    /// Moves the legacy runtime state of the project and of every profile
+    /// root to the user home (T082 phase 3). Configured state directories
+    /// stay where they are. Returns whether anything moved.
+    fn migrate_project_state(&self, base: &Path) -> Result<bool, ProfileError> {
+        self.migrate_state_roots(&self.state_roots(base)?)
+    }
+
+    fn migrate_state_roots(&self, roots: &[PathBuf]) -> Result<bool, ProfileError> {
+        let keep: Vec<PathBuf> = self
+            .profiles
+            .values()
+            .filter(|profile| profile.configured_state)
+            .map(|profile| profile.state_dir.clone())
+            .collect();
         let mut moved = false;
         for root in roots {
             let profiles: Vec<String> = self
                 .profiles
                 .values()
-                .filter(|profile| !profile.configured_state && profile.root_path == root)
+                .filter(|profile| !profile.configured_state && profile.root_path == *root)
                 .map(|profile| profile.id.clone())
                 .collect();
-            match crate::state_migration::migrate_project_state(&root, &keep, &profiles)
+            match crate::state_migration::migrate_project_state(root, &keep, &profiles)
                 .map_err(ProfileError::Migration)?
             {
                 crate::state_migration::StateMigration::Moved(entries) => {
@@ -582,7 +627,9 @@ fn resolve_scoped_path(root: &Path, relative: &Path, field: &str) -> Result<Path
         let candidate = resolved.join(part);
         match std::fs::symlink_metadata(&candidate) {
             Ok(_) => {
-                let canonical = candidate.canonicalize()?;
+                let canonical = candidate
+                    .canonicalize()
+                    .map_err(|error| unusable_path(&candidate, &error))?;
                 if !canonical.starts_with(root) {
                     return Err(ProfileError::Invalid(format!(
                         "{field} escapes the profile workspace: {}",
@@ -594,10 +641,21 @@ fn resolve_scoped_path(root: &Path, relative: &Path, field: &str) -> Result<Path
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 resolved = candidate;
             }
-            Err(error) => return Err(ProfileError::Io(error)),
+            Err(error) => return Err(unusable_path(&candidate, &error).into()),
         }
     }
     Ok(resolved)
+}
+
+/// `error` with the path and what to do about it, which it does not tell.
+fn unusable_path(path: &Path, error: &std::io::Error) -> std::io::Error {
+    std::io::Error::new(
+        error.kind(),
+        format!(
+            "cannot use {}: {error}; make sure you may read it, that everything above it is a folder and that no link in it is broken, then start nib again",
+            path.display()
+        ),
+    )
 }
 
 fn load_env_file(path: &Path) -> Result<HashMap<String, String>, ProfileError> {

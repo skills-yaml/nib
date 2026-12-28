@@ -129,12 +129,33 @@ When this version loads a project that still has them, nib moves the state to
 - if your user home already holds a different version of an entry, nothing is
   moved and nib stops with a message naming both paths;
 - while the old state is in use (a running nib session, running subagents or
-  supervised processes), it stays in the project and nib keeps using it there;
-  the next start after they finish moves it;
+  supervised processes, or, on Windows, any program that has one of its files or
+  folders open), it stays in the project and nib keeps using it there; a later
+  start moves it;
 - if your user home is on another file system than the project, the state stays in
   the project and nib says so;
 - the move is recorded in `~/.nib/projects/<project-key>/state.toml` before each
-  step, and an interrupted move finishes on the next start;
+  step, and an interrupted move finishes on the next start. While another nib still
+  uses the old folder, or a new folder that nib has to replace, nib does not start in
+  that project and says what to close; a session that crashed counts as running for two
+  minutes. `nib doctor` keeps working. On Windows, also close any program that still has
+  the old files open;
+- before you upgrade from an older version, let its background tasks and timers finish.
+  nib cannot detect a background worker or waiting timer that keeps running after its
+  session has ended;
+- do not run nib in the same project from several containers, or from a container and
+  the host, during the upgrade: they may not see each other's processes;
+- project memory from before profiles is copied into the default profile the first time
+  you open the project itself. nib never combines it with memory the profile already
+  has. If no profile took it, `nib doctor` names the file and the steps to use it,
+  unless the folder was another project's default profile root and that project's own
+  older memory was copied into the profile;
+- versions 0.6.0 to 0.8.1 could leave background tasks, timers, managed skills or
+  profile memory in `.nib/profiles/<id>/` after an interrupted move. nib moves them
+  now if the new copy holds nothing of yours, and keeps that copy in
+  `replaced-<time>/` beside `state.toml`. A recovered timer that is overdue may run
+  once. If you have used the new copy since, nib changes neither; `nib doctor` shows a
+  warning and the exact steps to use the old one;
 - each session file (`.nib/profiles/<id>/sessions/<session-id>.json`) is imported
   with its full content; nib checks every file before it changes anything, and a
   session the database already holds differently stops the migration with a message
@@ -158,8 +179,8 @@ When this version loads a project that still has them, nib moves the state to
   older version writes there anyway is left in place and reported, never merged
   over the moved state.
 
-nib reports what it moved in its log only; the TUI shows no notice. `nib doctor`
-lists what is left of older versions in `.nib`: runtime state that could not move
+nib shows no notice when it moves state; `nib doctor` reports the result and what is
+left. It lists what is left of older versions in `.nib`: runtime state that could not move
 yet, the `legacy-<time>` folders with the originals, the older worktrees, and each
 session file that is in a legacy copy but not in `~/.nib/nib.db` ("Not
 imported": a file nib could not read, or one saved after its import). Remove a
@@ -940,9 +961,10 @@ separate. `Ctrl+L` clears the idle transcript view without changing session hist
 to replace the draft; launch failure, invalid UTF-8 or oversized output preserves it.
 Drafts and editor backups stay inside an owner-private temporary directory. On Windows,
 inbox PowerShell applies a protected owner-only ACL before any draft is written; an
-unavailable ACL facility fails safely. Terminal restoration failure closes the TUI
-through its cleanup boundary. Editor output is bounded by the composer limit and
-uses the same control-character filtering as paste. Vim editing is not included.
+unavailable ACL facility fails safely. nib shows the reason when this fails.
+Terminal restoration failure closes the TUI through its cleanup boundary. Editor
+output is bounded by the composer limit and uses the same control-character
+filtering as paste. Vim editing is not included.
 
 Parity matrix (same command/session effect in both renderers):
 
@@ -1267,9 +1289,11 @@ Activation persists usage and installs structured restrictions and after-tool
 hooks before succeeding. Hooks retain ordinary terminal approval and audit.
 Skill instructions never override user scope, runtime permissions or explicit
 policy denies. Install/remove operate on `~/.config/nib/skills`, overridden by
-`NIB_SKILLS_DIR`. Installation preserves optional `agents/openai.yaml`, the manifest and declared references
-and assets within existing count, depth and byte bounds. Remote installation
-remains an explicit CLI action; review skill instructions, constraints and hooks.
+`NIB_SKILLS_DIR`. `~` is `HOME` when set, otherwise the Windows user folder
+(`%USERPROFILE%`). Installation preserves optional `agents/openai.yaml`, the
+manifest and declared references and assets within existing count, depth and byte
+bounds. Remote installation remains an explicit CLI action; review skill
+instructions, constraints and hooks.
 Local creation is ordinary authoring; `/skills create` is not a command.
 
 ### MCP

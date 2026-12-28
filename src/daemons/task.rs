@@ -80,6 +80,26 @@ pub struct DaemonAuditRecord {
     pub detail: Option<String>,
 }
 
+/// Whether an audit holds only records of nib's own maintenance, and nothing
+/// this version does not know. Tasks and timers use other daemon names.
+pub(crate) fn is_maintenance_audit(bytes: &[u8]) -> bool {
+    let is_maintenance = |line: &str| {
+        let (Ok(value), Ok(record)) = (
+            serde_json::from_str::<serde_json::Value>(line),
+            serde_json::from_str::<DaemonAuditRecord>(line),
+        ) else {
+            return false;
+        };
+        matches!(record.daemon.as_str(), "cron" | "curator")
+            && serde_json::to_value(&record).is_ok_and(|known| known == value)
+    };
+    std::str::from_utf8(bytes).is_ok_and(|text| {
+        text.lines()
+            .filter(|line| !line.trim().is_empty())
+            .all(is_maintenance)
+    })
+}
+
 #[derive(Debug, Clone)]
 pub struct DaemonAuditLog {
     path: PathBuf,
