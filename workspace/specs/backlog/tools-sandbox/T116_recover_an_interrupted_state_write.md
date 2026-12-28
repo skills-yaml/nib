@@ -14,7 +14,7 @@ ways into this state:
   nib then reports an error, and the state remains. If the new file is already in place and its old
   version remains, the file can be read, but every later save refuses.
 
-[T120](../../development/tools-sandbox/T120_complete_the_replacement_of_a_state_file.md)
+[T120](../../test/tools-sandbox/T120_complete_the_replacement_of_a_state_file.md)
 lets the replacement finish, so an expired time limit no longer leaves this state. It reproduced the
 state on Linux. It does not repair files that are already in it, and it does not cover a kill. Both
 stay in this record.

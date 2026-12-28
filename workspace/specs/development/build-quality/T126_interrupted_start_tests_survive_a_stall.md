@@ -6,7 +6,7 @@ Status Rationale: Active test-only follow-up to T124 on 2026-12-28: a stall whil
 
 ## Problem and Outcome
 
-This follows [T124](../tools-sandbox/T124_keep_the_work_of_an_ended_subagent.md), which is delivered
+This follows [T124](../../test/tools-sandbox/T124_keep_the_work_of_an_ended_subagent.md), which is delivered
 with 0.8.4 and not changed afterwards.
 
 T124 gave the tests of interrupted starts longer limits, because two of them failed in CI run

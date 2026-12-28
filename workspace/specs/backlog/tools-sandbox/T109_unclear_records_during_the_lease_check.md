@@ -6,7 +6,7 @@ Primary Feature: tools-sandbox
 ## Problem and Outcome
 
 Before nib deletes an unused owner lease of a subagent, it reads all subagent records again
-([T106](../../development/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md)).
+([T106](../../test/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md)).
 While a record is being replaced, only its temporary names exist for a moment, and nib then
 keeps all leases. Two problems remain.
 

@@ -13,7 +13,7 @@ in that project fails, also after a restart. No work is lost: in the usual case 
 started, and the block deletes nothing.
 
 **Reproduced** on Linux on 2026-12-28 in the review of
-[T124](../../development/tools-sandbox/T124_keep_the_work_of_an_ended_subagent.md), with real
+[T124](../../test/tools-sandbox/T124_keep_the_work_of_an_ended_subagent.md), with real
 processes and debug builds. A tracer stopped or killed nib at chosen file operations. The result was
 the same with and without T124. Both triggers were later reproduced with the published 0.8.3.
 

@@ -42,7 +42,7 @@ was tried on Linux; see
 **What can be lost, from reading:** a worktree that was never handed to a subagent holds no work of
 a subagent. nib does not check for files that somebody else put there; they are deleted with it. A
 renamed and possibly half deleted folder remains. Before
-[T124](../../development/tools-sandbox/T124_keep_the_work_of_an_ended_subagent.md), this cleanup
+[T124](../../test/tools-sandbox/T124_keep_the_work_of_an_ended_subagent.md), this cleanup
 could also delete the worktree of a subagent that had ended. T124 stops that and names the cases
 that remain.
 
@@ -66,7 +66,7 @@ Until then they are recorded here. From reading, not observed:
 - **When nib is killed while it saves the main configuration:** reading the configuration during a
   cancellation waits until its time limit, as long as the temporary file exists.
 
-[T120](../../development/tools-sandbox/T120_complete_the_replacement_of_a_state_file.md) lets nib
+[T120](../../test/tools-sandbox/T120_complete_the_replacement_of_a_state_file.md) lets nib
 finish short steps when a time limit expires, but covers none of the states above.
 
 **Target outcome:** a failed start never blocks subagents in a project, whatever its size. nib

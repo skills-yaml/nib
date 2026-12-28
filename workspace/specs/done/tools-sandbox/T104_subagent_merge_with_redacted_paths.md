@@ -42,7 +42,7 @@ and the check of where the verification ran stays as strict as before.
 - Other places that use redacted text, outside the check of the verification folder. One is
   known: a session in a separate worktree of a folder such as `flask` stops with an error
   after a required check passes (`src/agent/loop/verify.rs`). See
-  [T105](../../development/agent-runtime/T105_plan_verification_in_folders_named_like_a_secret.md).
+  [T105](../../test/agent-runtime/T105_plan_verification_in_folders_named_like_a_secret.md).
 
 ## Acceptance Criteria
 

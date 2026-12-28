@@ -1,8 +1,8 @@
 # T124: Keep the Work of an Ended Subagent
 
-State: development
+State: test
 Primary Feature: tools-sandbox
-Status Rationale: Active implementation on 2026-12-28 after the loss of an ended subagent was reproduced on Linux with real processes; the defect is older than 0.8.4; member of patch 0.8.4 (nib-folder-name-fixes) without another bump; independent data-integrity review approved 13decd8; an older block after an interrupted start is recorded as T125; integration remains pending.
+Status Rationale: Confirmed shared development merge f50e4b908e1246092a9f68c83ca01874b6869566 via PR #99 on 2026-12-28, pinned to independently reviewed head 6857502 with an identical tree; hosted Linux/macOS CI passed on that head, and CI run 52378305083 passed on Linux, macOS and Windows for the same commit; data-integrity review approved 13decd8; member of patch 0.8.4 (nib-folder-name-fixes), applied once with T105; development publication of 0.8.4 verified at f50e4b9; an older block after an interrupted start is recorded as T125; main delivery remains pending.
 
 ## Problem and Outcome
 
@@ -77,6 +77,19 @@ never started.
 | AC-5 | Interrupted starts are reconciled as before. | The existing delegation tests. Only time limits of some of them changed later; see the events below. |
 | AC-6 | The three cases of the table keep the record, worktree and branch. | Run once with real processes; not part of the test suite, because it depends on timing. |
 | AC-7 | The full gates pass, including macOS and Windows before main delivery. | `task verify` and hosted CI. |
+
+## Acceptance Evidence
+
+Recorded 2026-12-28 against `68575023c60901e90d3189de9db2e77b9d7d482e`. Unless an entry says otherwise, its
+tests passed on Linux, macOS and Windows in hosted CI run
+[52378305083](https://github.com/skills-yaml/nib/actions/runs/52378305083).
+
+- **AC-1, AC-2, AC-3: met.** `a_leftover_preparation_keeps_the_work_of_a_subagent_that_ran`.
+- **AC-4: met.** `a_leftover_preparation_of_a_subagent_that_never_started_is_removed`.
+- **AC-5: met.** The delegation tests.
+- **AC-6: met on Linux only.** The runs with real processes, repeated by the independent review.
+- **AC-7: met.** `task verify` passed on Linux with 2,296 tests, and run [52378305083](https://github.com/skills-yaml/nib/actions/runs/52378305083)
+  passed on Linux, macOS and Windows. The revision delivered to `main` still needs its own full pass.
 
 ## Affected Areas
 
@@ -180,3 +193,28 @@ Rationale: The rule for deciding whether a subagent ran is recorded in
   fail if a stall of several seconds hits the start before the intended point.
 - **2026-12-28:** Decision: joins the open 0.8.4 reservation without another bump, because nib must
   not delete finished work without a warning and 0.8.4 is not published yet.
+- **2026-12-28:** The final 0.8.4 candidate `6857502` was approved after independent review.
+  PR [#99](https://github.com/skills-yaml/nib/pull/99) merged it into `development` as `f50e4b9`. Moved
+  to `test`. No second version bump.
+- **2026-12-28:** Release Artifacts run
+  [52404856147](https://github.com/skills-yaml/nib/actions/runs/52404856147) published 0.8.4 as
+  `development-latest` from `f50e4b9`. In attempt 2 GitHub refused one request (HTTP 422, "Reference
+  update failed") and the script rolled back; attempt 3 published. That the refusal was a one-off is
+  inferred. All four checksums match `nib-release.json`, and the published Linux program reports 0.8.4.
+  The CI run of `development` at `f50e4b9`,
+  [52404856074](https://github.com/skills-yaml/nib/actions/runs/52404856074), had not finished when this
+  was recorded; this evidence does not rely on it.
+
+## Integration Evidence
+
+Revision: f50e4b908e1246092a9f68c83ca01874b6869566
+Outcome: passed
+
+PR [#99](https://github.com/skills-yaml/nib/pull/99) merged into shared `development` on
+2026-12-28T23:04:40Z, pinned to head `68575023c60901e90d3189de9db2e77b9d7d482e`. The merged tree is identical
+to that head. Pull request run
+[52387397702](https://github.com/skills-yaml/nib/actions/runs/52387397702) passed on Linux and macOS;
+`Windows Tests` does not run for pull requests into `development`. It passed in the full run
+[52378305083](https://github.com/skills-yaml/nib/actions/runs/52378305083) of the same commit, together with
+Linux (4,953 test results, where the suite runs twice) and macOS (2,246); Windows had 2,089. Main delivery is
+separate.

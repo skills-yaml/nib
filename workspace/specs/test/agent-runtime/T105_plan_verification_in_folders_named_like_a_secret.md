@@ -1,8 +1,8 @@
 # T105: Plan Verification in Folders Whose Name Looks Like a Secret
 
-State: development
+State: test
 Primary Feature: agent-runtime
-Status Rationale: Active implementation on 2026-12-28 after the defect was reproduced in a separate worktree and in place; patch 0.8.4 (nib-folder-name-fixes) applied once; independent security review approved `ec0b24c`; the combined review with T106 at `c1b18de` requested one change; its re-review and integration remain pending.
+Status Rationale: Confirmed shared development merge f50e4b908e1246092a9f68c83ca01874b6869566 via PR #99 on 2026-12-28, pinned to independently reviewed head 6857502 with an identical tree; hosted Linux/macOS CI passed on that head, and CI run 52378305083 passed on Linux, macOS and Windows for the same commit; security review approved ec0b24c; patch 0.8.4 (nib-folder-name-fixes) applied once; development publication of 0.8.4 verified at f50e4b9; main delivery remains pending.
 
 ## Problem and Outcome
 
@@ -71,6 +71,32 @@ and they stay as strict as they are now.
 | AC-5 | What a run of the agent loop saves in the session does not contain a project path that holds a configured secret; the check is refused with a clear message, and the changed files are unknown. The errors of timers are not covered; see Known Limits. | Tests with a configured secret in the folder name, including unreadable project instructions at the start and during a run. |
 | AC-6 | A session saved by an older version, with a redacted folder, is never treated as verified. | Unit tests. |
 | AC-7 | The full gates pass, including Windows before main delivery. | `task verify` and hosted CI. |
+
+## Acceptance Evidence
+
+Recorded 2026-12-28 against `68575023c60901e90d3189de9db2e77b9d7d482e`. Unless an entry says otherwise, its
+tests passed on Linux, macOS and Windows in hosted CI run
+[52378305083](https://github.com/skills-yaml/nib/actions/runs/52378305083).
+
+- **AC-1: met.** `plan_check_passes_in_a_worktree_when_the_state_folder_looks_like_a_secret` and
+  `plan_check_passes_in_place_when_the_project_path_looks_like_a_secret`.
+- **AC-2: met.** The existing verification tests with every assertion kept,
+  `a_check_in_a_secret_like_folder_goes_stale_when_its_file_changes` and
+  `a_checked_folder_must_match_the_recorded_call`.
+- **AC-3: met.** `status_and_plan_text_never_show_the_checked_folder` and
+  `the_real_worktree_is_kept_apart_from_the_redacted_record`. The other readers of a saved plan or
+  session were checked by reading.
+- **AC-4: met.** `run_record_lists_changed_files_when_the_project_path_looks_like_a_secret`.
+- **AC-5: met.** `a_folder_that_contains_a_configured_secret_is_never_saved`,
+  `a_passed_grep_check_in_a_folder_with_a_configured_secret_is_refused`,
+  `an_attempt_that_cannot_be_recorded_hides_a_configured_secret`,
+  `maintenance_errors_never_save_a_configured_secret` and the three
+  `unreadable_instructions_..._never_save_a_configured_secret` tests. The error of a background task that
+  does not start is redacted, but no test covers it.
+- **AC-6: met.** `a_check_saved_with_a_redacted_folder_is_never_verified` and
+  `changes_saved_with_a_redacted_folder_keep_the_whole_folder`.
+- **AC-7: met.** `task verify` passed on Linux with 2,296 tests, and run [52378305083](https://github.com/skills-yaml/nib/actions/runs/52378305083)
+  passed on Linux, macOS and Windows. The revision delivered to `main` still needs its own full pass.
 
 ## Test Evidence
 
@@ -163,3 +189,28 @@ Rationale: The rule for saving a real folder path is recorded in
   the errors of timers. The revision `ec0b24c` was approved.
 - **2026-12-28:** The combined review of T105 and T106 at `c1b18de` requested one change. For
   T105 it adds the redaction of errors that end a tool call before the tool runs.
+- **2026-12-28:** The final 0.8.4 candidate `6857502` was approved after independent review.
+  PR [#99](https://github.com/skills-yaml/nib/pull/99) merged it into `development` as `f50e4b9`. Moved
+  to `test`. No second version bump.
+- **2026-12-28:** Release Artifacts run
+  [52404856147](https://github.com/skills-yaml/nib/actions/runs/52404856147) published 0.8.4 as
+  `development-latest` from `f50e4b9`. In attempt 2 GitHub refused one request (HTTP 422, "Reference
+  update failed") and the script rolled back; attempt 3 published. That the refusal was a one-off is
+  inferred. All four checksums match `nib-release.json`, and the published Linux program reports 0.8.4.
+  The CI run of `development` at `f50e4b9`,
+  [52404856074](https://github.com/skills-yaml/nib/actions/runs/52404856074), had not finished when this
+  was recorded; this evidence does not rely on it.
+
+## Integration Evidence
+
+Revision: f50e4b908e1246092a9f68c83ca01874b6869566
+Outcome: passed
+
+PR [#99](https://github.com/skills-yaml/nib/pull/99) merged into shared `development` on
+2026-12-28T23:04:40Z, pinned to head `68575023c60901e90d3189de9db2e77b9d7d482e`. The merged tree is identical
+to that head. Pull request run
+[52387397702](https://github.com/skills-yaml/nib/actions/runs/52387397702) passed on Linux and macOS;
+`Windows Tests` does not run for pull requests into `development`. It passed in the full run
+[52378305083](https://github.com/skills-yaml/nib/actions/runs/52378305083) of the same commit, together with
+Linux (4,953 test results, where the suite runs twice) and macOS (2,246); Windows had 2,089. Main delivery is
+separate.
