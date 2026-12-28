@@ -730,6 +730,20 @@ pub(crate) fn unowned_subagent_fixture(
     }
 }
 
+/// Leaves the state of a deletion that ended after its first step.
+pub(crate) fn rename_visible_owner_lease(visible: &Path) -> PathBuf {
+    let renamed = crate::daemons::state::StableDirectory::open(visible.parent().expect("parent"))
+        .expect("lease directory")
+        .deterministic_artifact_path(
+            visible,
+            ".nib-subagent-owner-visible-delete-",
+            ".quarantine",
+        )
+        .expect("renamed lease path");
+    std::fs::rename(visible, &renamed).expect("rename the visible lease");
+    renamed
+}
+
 /// The entry names the subagent and says where its work is.
 pub(crate) fn assert_needs_recovery(root: &Path, id: &str, shown: &Value) {
     assert_eq!(shown["status"], "running", "{shown}");

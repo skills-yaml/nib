@@ -63,8 +63,83 @@ pub fn list_subagents(project_root: &Path) -> Result<Vec<Value>, String> {
     Ok(records)
 }
 
+/// The leases that running records name now, or `None` when a record cannot be
+/// read, is being replaced, or `until` has passed. Call this while holding the
+/// lock of a lease before deleting its files: the nib that creates a lease
+/// holds that lock until its record is saved, so no record can follow later.
+fn current_running_leases(
+    state_directory: &crate::daemons::state::StableDirectory,
+    project_root: &Path,
+    until: Instant,
+) -> Option<std::collections::HashSet<String>> {
+    if Instant::now() >= until {
+        return None;
+    }
+    let records = records_dir(project_root);
+    let mut leases = std::collections::HashSet::new();
+    if state_directory.entry_kind(&records).ok()?.is_none() {
+        return Some(leases);
+    }
+    let directory = state_directory.open_child(&records).ok()?;
+    let mut paths = Vec::new();
+    directory
+        .for_each_entry_bounded(
+            MAX_SUBAGENT_DIRECTORY_ENTRIES,
+            MAX_SUBAGENT_DIRECTORY_NAME_BYTES,
+            |name| {
+                if name.as_encoded_bytes().starts_with(b".nib-subagent-") {
+                    return Err("a subagent record is being replaced".to_string());
+                }
+                let path = records.join(&name);
+                if name != LEGACY_RECORD_LOCK_MIGRATION_RECEIPT
+                    && path.extension().is_some_and(|value| value == "json")
+                {
+                    paths.push(path);
+                }
+                Ok(())
+            },
+        )
+        .ok()?;
+    for path in paths {
+        if Instant::now() >= until {
+            return None;
+        }
+        let record = read_subagent_record_in(&directory, &path).ok()?;
+        if record.status == "running" {
+            leases.extend(record.owner_lease);
+        }
+    }
+    Some(leases)
+}
+
+/// The names that an interrupted deletion gives to the files of a lease.
+fn owner_lease_quarantine_names(
+    project_root: &Path,
+    lease_id: &str,
+) -> Result<[std::ffi::OsString; 2], String> {
+    let name = |path: PathBuf, prefix: &str| {
+        let file_name = path.file_name().unwrap_or_default();
+        crate::daemons::state::deterministic_artifact_name(
+            prefix,
+            file_name.as_encoded_bytes(),
+            ".quarantine",
+        )
+    };
+    Ok([
+        name(
+            owner_lease_path(project_root, lease_id)?,
+            ".nib-subagent-owner-visible-delete-",
+        ),
+        name(
+            owner_lease_anchor_path(project_root, lease_id)?,
+            ".nib-subagent-owner-anchor-delete-",
+        ),
+    ])
+}
+
 /// Removes owner leases that no running record needs. Returns the leases of
-/// running records that no nib holds; their files are kept.
+/// `running_leases` that no nib holds. `running_leases` may be out of date, so
+/// the records are read again before anything is deleted.
 pub(crate) fn sweep_owner_lease_artifacts(
     project_root: &Path,
     running_leases: &std::collections::HashSet<String>,
@@ -240,6 +315,12 @@ pub(crate) fn sweep_owner_lease_artifacts_with_timeout_and_guard(
             lease_ids.sort();
             let mut unowned = Vec::new();
             let mut kept_quarantines = std::collections::HashSet::new();
+            for lease_id in running_leases {
+                kept_quarantines.extend(owner_lease_quarantine_names(project_root, lease_id)?);
+            }
+            // Reading many records again must not use up the time for the rest.
+            let started = Instant::now();
+            let read_until = started + deadline.saturating_duration_since(started) / 2;
             for lease_id in lease_ids {
                 let record_is_running = running_leases.contains(&lease_id);
                 let visible = owner_lease_path(project_root, &lease_id)?;
@@ -270,16 +351,14 @@ pub(crate) fn sweep_owner_lease_artifacts_with_timeout_and_guard(
                 let has_anchor =
                     anchor_state.canonical.is_some() || anchor_state.quarantine.is_some();
                 match authority.try_lock() {
-                    // The record still needs its lease, so every file stays,
-                    // also one that an interrupted deletion has renamed.
-                    Ok(()) if record_is_running => {
-                        kept_quarantines.extend(
-                            [&visible_state, &anchor_state]
-                                .into_iter()
-                                .filter_map(|state| state.quarantine_path.file_name())
-                                .map(std::ffi::OsStr::to_os_string),
-                        );
-                        unowned.push(lease_id);
+                    // The record still needs its lease, so every file stays.
+                    Ok(()) if record_is_running => unowned.push(lease_id),
+                    Ok(())
+                        if current_running_leases(anchor_directory, project_root, read_until)
+                            .is_none_or(|leases| leases.contains(&lease_id)) =>
+                    {
+                        kept_quarantines
+                            .extend(owner_lease_quarantine_names(project_root, &lease_id)?);
                     }
                     Ok(()) => {
                         if let Some(visible_directory) = &visible_directory {
@@ -339,6 +418,15 @@ pub(crate) fn sweep_owner_lease_artifacts_with_timeout_and_guard(
                 }
                 let file = directory.open_read_write(quarantine)?;
                 match file.try_lock() {
+                    Ok(())
+                        if current_running_leases(anchor_directory, project_root, read_until)
+                            .is_none_or(|leases| {
+                                leases.iter().any(|lease_id| {
+                                    owner_lease_quarantine_names(project_root, lease_id).is_ok_and(
+                                        |names| names.iter().any(|name| quarantine.ends_with(name)),
+                                    )
+                                })
+                            }) => {}
                     Ok(()) => directory.remove_visible_file_if_matches_direct_with_guard(
                         quarantine,
                         &file,

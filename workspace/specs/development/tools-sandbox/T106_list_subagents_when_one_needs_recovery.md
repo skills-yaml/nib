@@ -65,7 +65,7 @@ and explained. nib still never claims a cleanup that it did not prove.
 | --- | --- | --- |
 | AC-1 | The list returns all subagents when one needs recovery, also on repeated calls. | Tests with a missing cleanup lease and with a missing scope record; they fail before the change. |
 | AC-2 | That entry shows `recovery_required`, the subagent's ID, its worktree and its branch. | The same tests. |
-| AC-3 | Its lease files and process record are kept, also a lease file that an interrupted deletion has renamed. | The same tests, and one with a renamed lease. |
+| AC-3 | Its lease files and process record are kept. This also holds for a lease file that an interrupted deletion has renamed, and for a subagent whose record was saved after the list was read. While a record cannot be read, no lease is removed. | The same tests, and tests with a renamed lease, an old list and an unclear record. |
 | AC-4 | `nib_get_status` works for the other subagents. | MCP server test. |
 | AC-5 | Cancelling it still fails, and the error names it and says why. | Cancellation test that also checks its status and files. |
 | AC-6 | A subagent whose nib has ended while cleanup is still running does not break the list. | Test with a held cleanup lease, and one run on Linux with a real subagent before and after the change. |
@@ -83,8 +83,11 @@ tests.
   cleanup lease and one without a scope record.
 - **AC-2: met on Linux.** The same tests check the outcome, the ID, the worktree and the
   branch, and that the explanation is not saved.
-- **AC-3: met on Linux.** The same tests, and
-  `listing_keeps_every_lease_file_of_a_subagent_that_needs_recovery`.
+- **AC-3: met on Linux**, apart from the rare case under "Known limits". The same tests, and
+  `listing_keeps_every_lease_file_of_a_subagent_that_needs_recovery`,
+  `a_renamed_lease_file_of_a_live_subagent_is_kept`,
+  `a_sweep_with_an_old_list_keeps_the_lease_of_a_new_running_subagent` and
+  `a_sweep_removes_no_lease_while_a_record_is_unclear`.
 - **AC-4: met on Linux.** `nib_get_status_works_while_another_subagent_needs_recovery`.
 - **AC-5: met on Linux.** `cancelling_a_subagent_that_needs_recovery_fails_and_names_it`.
 - **AC-6: met on Linux.** `a_subagent_that_is_still_cleaned_up_does_not_break_the_list`, and
@@ -101,6 +104,15 @@ Recorded 2026-12-28 on Linux, before review:
   ended the lease check before its last step, which deletes leftover renamed files. Without
   that error, the step would have deleted a file of the lost subagent, so it now skips the
   files of such a subagent.
+- An independent review found that the lease check decided from the list of records read
+  before it. If another nib started a subagent after that and was killed, its lease files
+  were deleted, and reading it failed from then on. The tests with an old list and with an
+  unclear record failed before the correction and pass with it. So does the test with a
+  renamed lease file of a live subagent, which had made the whole list fail.
+- **Cost of reading the records again,** measured once with a debug build and small records:
+  nothing is read when no lease is about to be deleted. Deleting one unused lease took 0.08
+  seconds with 1,000 records and 0.7 seconds with 10,000. With 20 unused leases and 10,000
+  records, 3 were deleted in 2.7 seconds and the rest were kept for the next list.
 - **Trials with real subagents:** in a temporary home and project, one nib started a subagent
   whose model request stayed open. Two other nib processes called `nib_get_status` all the
   time while the first nib was killed. The model was a local test server.
@@ -126,7 +138,8 @@ and `workspace/docs/user/guide.md`.
 1. Reserve and apply a patch version, then add the failing tests. Observe the case in AC-6
    with a real subagent.
 2. Let the lease check keep every lease file of a running subagent and return its lease
-   instead of failing. Its other errors stay.
+   instead of failing. Its other errors stay. Before it deletes a lease, and while it holds
+   that lease's lock, it reads the records again.
 3. Explain the state in the list entry and in the cancellation error. This text is shown, not
    saved.
 4. Obtain independent review and run the final gates.
@@ -145,7 +158,19 @@ and `workspace/docs/user/guide.md`.
   `error` as final could misread it.
 - **Text only:** the state of a subagent is still `status` and `result.outcome`. `error`
   explains it and is not saved.
+- **Order of the second read:** a nib creates a lease under the lock that the lease check
+  also holds, locks the lease at once, and keeps it locked until the record is saved. So
+  when the check holds a lease's lock, no first record that names it can still follow. This
+  is from reading.
 - **Known limits:**
+  - An existing record is replaced in steps, and for a moment only its temporary names exist.
+    The check then keeps all leases. In a very large folder, the system could in theory show
+    neither name if the replacement happens during the reading of the folder. This was not
+    observed.
+  - A lost subagent can appear without its note in one list, if another process holds its
+    lease for a moment.
+  - Unused leases stay while a record cannot be read, while a leftover temporary file is in
+    the records folder, or when reading takes more than half of the check's time.
   - Cancelling such a subagent repeats the check until its time limit, as before.
   - Other damaged records still make the whole list fail, for example a missing anchor file.
   - `updated_at` of such a subagent changes each time it is read, as before.
@@ -170,3 +195,5 @@ files of a running subagent are kept, is recorded in
 - **2026-12-28:** Created in backlog from a finding while testing T103 AC-3. No code change or
   version reservation.
 - **2026-12-28:** Moved to development. No version is reserved or applied here.
+- **2026-12-28:** An independent review approved `3ace79b` without blocking findings. Its
+  optional finding about new subagents was corrected afterwards and needs its own review.

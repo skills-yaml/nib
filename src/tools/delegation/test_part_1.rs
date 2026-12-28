@@ -1217,19 +1217,77 @@ fn listing_keeps_every_lease_file_of_a_subagent_that_needs_recovery() {
     let root = tempfile::tempdir().expect("root");
     let lost = unowned_subagent_fixture(root.path(), "sub-lost-renamed", false, false);
     let [visible, anchor] = &lost.owner_files;
-    let renamed = crate::daemons::state::StableDirectory::open(visible.parent().expect("parent"))
-        .expect("lease directory")
-        .deterministic_artifact_path(
-            visible,
-            ".nib-subagent-owner-visible-delete-",
-            ".quarantine",
-        )
-        .expect("renamed lease path");
-    std::fs::rename(visible, &renamed).expect("rename the visible lease");
+    let renamed = rename_visible_owner_lease(visible);
     for _ in 0..2 {
         let listed = list_subagents(root.path()).expect("list");
         assert_needs_recovery(root.path(), "sub-lost-renamed", &listed[0]);
         assert!(anchor.exists() && renamed.exists(), "a lease file is gone");
+    }
+}
+
+/// Another nib started a subagent after the list was read, and was killed.
+#[test]
+fn a_sweep_with_an_old_list_keeps_the_lease_of_a_new_running_subagent() {
+    let root = tempfile::tempdir().expect("root");
+    let old_list = std::collections::HashSet::new();
+    let new = unowned_subagent_fixture(root.path(), "sub-new", false, false);
+    let unused = SubagentOwnerLease::create(root.path()).expect("unused owner lease");
+    let unused_files = [unused.visible_path.clone(), unused.anchor_path.clone()];
+    drop(unused);
+
+    let unowned = sweep_owner_lease_artifacts(root.path(), &old_list).expect("sweep");
+    assert!(unowned.is_empty(), "only listed subagents are reported");
+    assert!(new.owner_files.iter().all(|path| path.exists()));
+    assert!(unused_files.iter().all(|path| !path.exists()));
+    let listed = list_subagents(root.path()).expect("list");
+    assert_needs_recovery(root.path(), "sub-new", &listed[0]);
+
+    // Also when an interrupted deletion had renamed the visible lease.
+    let renamed = rename_visible_owner_lease(&new.owner_files[0]);
+    sweep_owner_lease_artifacts(root.path(), &old_list).expect("second sweep");
+    assert!(renamed.exists() && new.owner_files[1].exists());
+    // And when only the renamed file is left.
+    std::fs::remove_file(&new.owner_files[1]).expect("remove the anchor");
+    sweep_owner_lease_artifacts(root.path(), &old_list).expect("third sweep");
+    assert!(renamed.exists());
+}
+
+/// A record that cannot be read, or that is being replaced, may need the lease.
+#[test]
+fn a_sweep_removes_no_lease_while_a_record_is_unclear() {
+    for unclear in ["sub-damaged.json", ".nib-subagent-replacement.tmp"] {
+        let root = tempfile::tempdir().expect("root");
+        let done = record_fixture(root.path(), "sub-done", "failed");
+        write_subagent_record(root.path(), &done).expect("record");
+        let lease = SubagentOwnerLease::create(root.path()).expect("owner lease");
+        let files = [lease.visible_path.clone(), lease.anchor_path.clone()];
+        drop(lease);
+        let unclear = records_dir(root.path()).join(unclear);
+        std::fs::write(&unclear, b"{").expect("unclear record");
+
+        let none = std::collections::HashSet::new();
+        sweep_owner_lease_artifacts(root.path(), &none).expect("sweep");
+        assert!(files.iter().all(|path| path.exists()), "{unclear:?}");
+
+        std::fs::remove_file(&unclear).expect("remove unclear record");
+        sweep_owner_lease_artifacts(root.path(), &none).expect("sweep");
+        assert!(files.iter().all(|path| !path.exists()), "{unclear:?}");
+    }
+}
+
+#[test]
+fn a_renamed_lease_file_of_a_live_subagent_is_kept() {
+    let root = tempfile::tempdir().expect("root");
+    let lease = SubagentOwnerLease::create(root.path()).expect("live owner lease");
+    let mut live = record_fixture(root.path(), "sub-live", "running");
+    attach_execution_ownership(&mut live, &lease);
+    write_subagent_record(root.path(), &live).expect("live record");
+    let renamed = rename_visible_owner_lease(&lease.visible_path);
+    for _ in 0..2 {
+        let listed = list_subagents(root.path()).expect("list");
+        assert_eq!(listed[0]["status"], "running");
+        assert!(listed[0]["error"].is_null(), "{listed:?}");
+        assert!(renamed.exists() && lease.anchor_path.exists());
     }
 }
 

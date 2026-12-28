@@ -1130,5 +1130,8 @@ Content:
 
 A running subagent whose owner lease nobody holds is a valid state: nib was killed, and
 cleanup is still running or cannot be proved. Listing explains it in that subagent's entry
-and never fails because of it. The explanation is shown, not saved. The lease check keeps
-every lease file of a running record, also one that an interrupted deletion has renamed.
+and never fails because of it. The explanation is shown, not saved. The lease check deletes
+a lease only while it holds that lease's lock and after it has read the records again: a
+running record keeps its lease files, also one that an interrupted deletion has renamed, and
+so does any record that cannot be read. The order matters, because the nib that creates a
+lease holds its lock until the record is saved.
