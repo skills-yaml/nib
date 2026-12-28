@@ -56,5 +56,8 @@ pub use split_01::{
 };
 
 #[cfg(test)]
+#[path = "expiry_tests.rs"]
+mod expiry_tests;
+#[cfg(test)]
 #[path = "mod_tests.rs"]
 mod tests;

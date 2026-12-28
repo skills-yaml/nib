@@ -2,7 +2,7 @@
 
 State: development
 Primary Feature: tools-sandbox
-Status Rationale: Active implementation on 2026-12-28 after a macOS CI failure of the 0.8.4 candidate and a reproduction on Linux; the defect is older than 0.8.4; member of patch 0.8.4 (nib-folder-name-fixes) without another bump; independent data-integrity review and integration remain pending.
+Status Rationale: Active implementation on 2026-12-28 after a macOS CI failure of the 0.8.4 candidate and a reproduction on Linux; the defect is older than 0.8.4; member of patch 0.8.4 (nib-folder-name-fixes) without another bump; the first review was answered with a second revision; repeated independent data-integrity review and integration remain pending.
 
 ## Problem and Outcome
 
@@ -16,15 +16,35 @@ existing file is replaced:
 
 | The check expires at call | State left behind | Next save |
 | --- | --- | --- |
-| 1 to 9 | old file complete | works |
+| 1 to 9 | old file complete; at call 4 also an empty temporary file, at calls 5 to 8 a complete one | works for the same file; see below for call 4 |
 | 10, 11, 12 | file missing; old content only in the `.previous` file | refused |
 | 13, 14 | new file complete; the `.previous` file remains | refused |
 | later | new file complete | works |
 
 Creating a file that does not exist yet had no such position.
 
-For a subagent record, the first state means that reading the subagent reports "not found" and
-the list omits it, although its processes or worktree may still exist. No content is lost.
+For a subagent record, calls 10 to 12 mean that reading the subagent reports "not found" and that
+listing the subagents of the project fails with "invalid filename", because of the `.previous`
+file. Its processes or worktree may still exist. No content is lost.
+
+**Found by the first review:** the empty temporary file of call 4 blocked every process scope of
+the project. Loading a scope, preparing another one and listing the subagents failed with "EOF
+while parsing a value". The first tests missed it, because they only repeated the same save.
+
+**Observed on Linux** at `ce22974`, with a check that expires at one call after the other, followed
+by a different operation of the same project:
+
+| Interrupted operation | The check expires at call | What failed afterwards |
+| --- | --- | --- |
+| Replace or create a process scope, create a cleanup lease | 4 | every scope operation tried, and the subagent list |
+| Prepare the session folder of a launch | 8, 9 | the cleanup: the identity marker is empty |
+| Remove a planned session folder | 10 to 12, 18 to 20 | a renamed marker or anchor remains |
+| Remove a prepared session, two ways | 6 to 8 and 13 to 15; 7 to 9 and 14 to 16 | a renamed marker or anchor remains |
+| Create a session file (profile with its own state folder) | 6 | the cleanup: the temporary file is empty |
+| Remove a worktree | 19, 20 of 28 | the next cleanup fails once; the one after it works |
+| First use of the subagents folder | after the folder is created | the subagent list; the message asks to remove the folder by hand |
+
+The cleanup runs before subagents are listed or started, so an error in it stops both.
 
 **How it was found:** the macOS CI run of pull request #99 failed in
 `cancelling_a_subagent_that_needs_recovery_fails_and_names_it`, because the record was missing
@@ -36,7 +56,9 @@ inferred: its log does not list the folder's content.
 From reading, `src/daemons/state/dir_atomic.rs` is the same in 0.3.1 and 0.8.3, so both have the
 defect.
 
-**Outcome:** a time limit can stop the replacement of a file only before the old file is moved.
+**Outcome:** a time limit can stop the replacement of a file only before the old file is moved, and
+an expired limit does not block other operations of the project, except in the case named under
+Risks.
 
 ## Scope
 
@@ -45,11 +67,22 @@ defect.
 - A failed publication moves the old file back also after the limit has expired. If that fails,
   the error says so.
 - Every caller that passes such a check is reviewed for the case "error, but saved".
+- **Temporary files of process scopes and cleanup leases:** nib removes an unlocked one that is not
+  one complete JSON value, because a writer publishes only complete, synced JSON. A complete one is
+  handled as before.
+- **Temporary file of a planned session:** the cleanup removes an unlocked one that holds only the
+  beginning of the planned content, if the session itself does not exist.
+- **Identity marker of the session folder:** nib creates and fills it, and deletes it and its
+  anchor, without asking the check in between.
+- **First use of the subagents folder:** the same for the folder and its receipt.
+- **Worktree cleanup:** it accepts that an interrupted cleanup had already removed everything, if
+  the saved proof for exactly this worktree says so.
 
 ## Non-Goals
 
 - Repairing files that are already in one of these states. This needs a separate spec.
-- The deletion of state files, which has a similar gap (see Risks).
+- The shared deletion of state files, which keeps its behaviour (see Risks).
+- States that remain when nib is killed ([T123](../../backlog/tools-sandbox/T123_recover_state_left_by_an_interrupted_operation.md)).
 - Avoiding the repeated rewriting of an unchanged record during a cancellation.
 
 ## Acceptance Criteria
@@ -62,8 +95,13 @@ defect.
   new content was saved.
 - **AC-4:** When publishing fails after the limit has expired, the old file is back in place.
 - **AC-5:** A subagent can be read and listed after the limit expired during a change of its record.
-- **AC-6:** The checks of file identity and the rule that nothing is overwritten are unchanged. The
-  existing tests for expired limits, conflicts and crashes pass unchanged.
+- **AC-6:** The checks of file identity and the rule that nothing is overwritten are unchanged, and
+  the shared deletion of state files keeps its behaviour. The existing tests for expired limits,
+  conflicts and crashes pass unchanged.
+- **AC-7:** After the check expires at any call of the operations in the second table, other
+  operations of the same project work.
+- **AC-8:** A locked, unknown or oversized temporary file that was refused before is still refused
+  and kept.
 
 ## Acceptance Evidence
 
@@ -76,9 +114,29 @@ defect.
   with "not found" and passes now. The test from the CI failure failed in 8 of 260 runs before
   the change and in none of 260 after it, on Linux. With 2 ms added to each folder sync it passed
   in all 260 runs, before and after, so that comparison shows nothing.
-- **AC-6:** on Linux, single-threaded, the 847 library tests of the state, delegation, process,
-  session, configuration and migration groups passed, one of them only after the `nib` program it
-  starts had been built, and so did 64 integration tests. No existing test was changed.
+  The review repeated the comparison: 4 of 260 runs failed before the change, one of them because
+  of the empty temporary file, and none after it. With real time limits, 3 of its 600 runs of a
+  scope change left the scopes unusable at `ce22974`.
+- **AC-6:** on Linux, single-threaded, the 870 library tests of the state, delegation, process,
+  worktree, session, configuration and migration groups passed, one of them only when it was
+  started where it finds the `nib` program, and so did 84 integration tests. No existing test was
+  changed.
+- **AC-7:** the tests in the four `expiry_tests.rs` files let the check expire at every call, or in
+  the last 12 calls of the worktree cleanup, and then do something else. Those for the rows of the
+  second table failed before the change and pass now.
+- **AC-7, a whole launch, run once and not part of the test suite:** the start of a subagent with a
+  check that expires at one call after the other, then a list and another start. In three
+  variants with 271 to 288 positions each, listing failed before the change at 2 or 3 of them (empty
+  identity marker, empty session file) and at none after it. At 32 more positions per variant, late
+  in the start, listing failed only while the cancelled start still held its lease; it worked again
+  after 0.13 to 0.31 seconds, and this is unchanged.
+- **AC-7, creating a worktree, also run once:** none of the 49 positions blocked, before the change
+  or after it, in both ways to create one.
+- **AC-8:** `a_complete_unknown_or_oversized_temporary_file_is_kept_and_refused`,
+  `a_locked_incomplete_temporary_file_is_kept` and
+  `a_session_temporary_file_with_other_content_is_kept`. A complete temporary scope with a higher
+  version but today's fields was already removed before this change, and still is.
+- The message for a failed restore whose file is back in place is checked by reading only.
 
 ## The Callers
 
@@ -105,8 +163,11 @@ only result of a limit that expires after the move. The table is from reading.
 
 ## Affected Areas
 
-`src/daemons/state/dir_atomic.rs`, and tests in `src/daemons/state/test_part_0.rs` and
-`src/tools/delegation/test_part_3.rs`.
+`src/daemons/state/dir_atomic.rs`, `src/daemons/state/split_00.rs` (one function is now used by
+tests only), `src/sandbox/process/split_02.rs`, `src/sandbox/worktree/lifecycle.rs`,
+`src/session/split_00.rs`, `src/session/split_02.rs` and `src/tools/delegation/part_06b.rs`. Tests
+in `src/daemons/state/test_part_0.rs`, `src/tools/delegation/test_part_3.rs` and an
+`expiry_tests.rs` in the process, worktree, session and delegation folders.
 
 ## Implementation Plan
 
@@ -114,7 +175,9 @@ only result of a limit that expires after the move. The table is from reading.
 2. Stop asking the caller's check once the old file is moved or the new file is published, and
    always move the old file back when publishing fails.
 3. Review every caller and the related functions.
-4. Obtain independent data-integrity review and run the final gates, with CI on macOS and Windows.
+4. Let the check expire at every call of the related operations, run a different operation
+   afterwards, and fix what blocks.
+5. Obtain independent data-integrity review and run the final gates, with CI on macOS and Windows.
 
 ## Validation Gates
 
@@ -129,10 +192,21 @@ only result of a limit that expires after the move. The table is from reading.
   few file and folder syncs, while it holds its locks.
 - **A crash is not covered:** when nib is killed between these steps, the states above can still
   occur.
-- **Similar gap when a file is deleted**, from reading: `remove_file_if_matches_with_guard`
-  (`src/daemons/state/split_00.rs`) renames the file before it removes it. If the limit expires in
-  between, the renamed file remains. The file was meant to be deleted, and several stores finish
-  the deletion later. Not every caller was checked. Not changed here.
+- **Not fixed: an expired limit while a worktree is deleted.** nib renames the worktree folder or
+  its Git registration before it deletes the content. If the limit itself expires in between, every
+  later cleanup refuses the renamed folder ("persisted cleanup quarantine requiring exact physical
+  recovery"), also when it is repeated. Observed with limits chosen to end during the deletion: 2 of
+  100 runs with limits from 0 to 99 ms, and 13 of 100 with limits from 35 to 55 ms. From reading,
+  this stops listing and starting subagents in that project. It is older than this change, and
+  existing tests require that such a folder is kept, so it needs its own design (T123).
+- **An expired limit while a state file is deleted:** `remove_file_if_matches_with_guard`
+  (`src/daemons/state/split_00.rs`) renames the file before it removes it, and the renamed file can
+  remain. From reading in the review, owner leases, subagent records, preparation files, session
+  files, process scopes and cleanup leases finish this deletion later. The review tested the anchor
+  of a daemon lock. The marker and anchor of the session folder were not finished later, and are
+  fixed here.
+- **A removed temporary file:** the rule for process scopes looks only at the content. It runs under
+  the lock of the store and skips a file that a writer has locked.
 - **Moving files back** (`restore_exact_previous_artifact_with_guard` and
   `restore_visible_file_no_replace_if_matches_with_guard`), from reading: if the limit expires
   after the move, the file is already back in place. No change needed.
@@ -156,3 +230,6 @@ is moved is recorded in
 
 - **2026-12-28:** Created in development after the macOS CI failure of pull request #99, and added
   to the open 0.8.4 reservation without another bump.
+- **2026-12-28:** The first independent review confirmed the replacement at `ce22974` and requested
+  changes: an expiry just after the temporary file is created blocked all process scopes of the
+  project. The second revision fixes this and the other positions in the second table.

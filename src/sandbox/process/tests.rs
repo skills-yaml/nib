@@ -69,6 +69,8 @@ pub(crate) fn linux_process_command_contains(token: &str) -> bool {
     })
 }
 
+#[path = "expiry_tests.rs"]
+mod expiry_tests;
 #[path = "lease_tests.rs"]
 pub(super) mod lease_tests;
 #[path = "test_part_0.rs"]

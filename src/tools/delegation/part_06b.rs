@@ -617,13 +617,35 @@ pub(crate) fn open_or_create_records_directory_capability_with_setup_hook(
     Ok(records)
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static AFTER_NATIVE_RECORDS_STAGING_HOOK: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        std::cell::RefCell::new(None);
+}
+
+#[cfg(test)]
+pub(crate) fn run_after_native_records_staging_hook() {
+    AFTER_NATIVE_RECORDS_STAGING_HOOK.with(|hook| {
+        if let Some(hook) = hook.borrow_mut().take() {
+            hook();
+        }
+    });
+}
+
+#[cfg(not(test))]
+pub(crate) fn run_after_native_records_staging_hook() {}
+
 pub(crate) fn create_native_records_staging(
     nib_directory: &crate::daemons::state::StableDirectory,
     staging: &Path,
     deadline: Instant,
 ) -> Result<crate::daemons::state::StableDirectory, String> {
     ensure_subagent_reconciliation_deadline(Some(deadline))?;
-    let staged = nib_directory.create_owned_child_directory_until(staging, deadline)?;
+    // Nothing recovers a folder without its receipt, so the limit is not asked
+    // in between. The caller asks it again before the folder is published.
+    let staged =
+        nib_directory.create_owned_child_directory_no_replace_with_guard(staging, || Ok(()))?;
+    run_after_native_records_staging_hook();
     let now = Utc::now();
     let receipt = LegacyRecordLockMigrationReceipt {
         version: LEGACY_RECORD_LOCK_MIGRATION_RECEIPT_VERSION,
@@ -634,7 +656,7 @@ pub(crate) fn create_native_records_staging(
         completed_at: Some(now),
         artifacts: Vec::new(),
     };
-    save_legacy_record_lock_migration_receipt(&staged, &receipt, Some(deadline))?;
+    save_legacy_record_lock_migration_receipt(&staged, &receipt, None)?;
     Ok(staged)
 }
 

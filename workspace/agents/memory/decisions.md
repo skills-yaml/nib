@@ -1176,5 +1176,13 @@ The caller's check (time limit, lock or folder) can stop the replacement of a st
 while the old file is in place. After that the replacement finishes, or the old file is moved
 back, and neither step asks the check. The last check still reports the failure, so an error can
 mean "saved": the receipt says so, and callers read the file again instead of assuming that
-nothing changed. New code that moves a state file and accepts such a check follows this rule. The
-deletion of state files does not follow it yet.
+nothing changed. New code that moves a state file and accepts such a check follows this rule.
+
+A step that creates a file and fills it, or that starts a deletion nobody recovers, finishes
+without asking the check. Recovery may remove a temporary file only if its content cannot have been
+published. A test of an expired check must run a different operation afterwards, not only the same
+one again.
+
+Two deletions do not follow this yet. The shared deletion of state files can leave a renamed file,
+which its callers finish later. The deletion of a worktree can leave a renamed folder, which every
+later cleanup refuses (T123).

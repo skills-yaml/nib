@@ -1190,4 +1190,5 @@ delivery and that versions older than 0.8.0 drop a session's saved sandbox level
 Content:
 
 Recorded in `decisions.md` that a time limit or another check can stop the replacement of a state
-file only before the old file is moved.
+file only before the old file is moved, that creating and filling a file is not interrupted, and
+when recovery may remove a temporary file.

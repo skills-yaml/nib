@@ -91,6 +91,9 @@ impl StableDirectory {
             .rollback_previous_file_guarded(path, &previous_path, previous_file, &mut || Ok(()))
         {
             Ok(()) => error,
+            Err(rollback_error) if self.verify_file_identity(path, previous_file).is_ok() => {
+                format!("{error}; the prior state is back in place, but finishing the restore failed: {rollback_error}")
+            }
             Err(rollback_error) => {
                 format!("{error}; failed to restore the prior state: {rollback_error}")
             }
@@ -522,7 +525,12 @@ impl StableDirectory {
             }
             let observed = read_open_file_prefix(&temporary_file, expected_bytes.len() + 1)
                 .map_err(|error| error.to_string())?;
-            if observed != expected_bytes {
+            // An interrupted write leaves the beginning of the planned bytes,
+            // which was never published.
+            let interrupted_write = !target_exists
+                && observed.len() < expected_bytes.len()
+                && expected_bytes.starts_with(&observed);
+            if observed != expected_bytes && !interrupted_write {
                 return Err(format!(
                     "temporary atomic publication bytes are ambiguous and were preserved: {}",
                     temporary.display()
