@@ -1204,4 +1204,4 @@ when recovery may remove a temporary file.
 Content:
 
 Recorded in `decisions.md` how nib decides whether a subagent ran when its process scope is
-missing. T124 is in `development`; its release is not decided.
+missing. T124 is in `development`.

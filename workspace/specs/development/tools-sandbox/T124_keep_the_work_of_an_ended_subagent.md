@@ -2,7 +2,7 @@
 
 State: development
 Primary Feature: tools-sandbox
-Status Rationale: Active implementation on 2026-12-28 after the loss of an ended subagent was reproduced on Linux with real processes; the defect is older than 0.8.4; the release is not decided and no version is reserved; independent data-integrity review and integration remain pending.
+Status Rationale: Active implementation on 2026-12-28 after the loss of an ended subagent was reproduced on Linux with real processes; the defect is older than 0.8.4; member of patch 0.8.4 (nib-folder-name-fixes) without another bump; independent data-integrity review and integration remain pending.
 
 ## Problem and Outcome
 
@@ -87,8 +87,7 @@ never started.
 
 1. Reproduce the loss with real processes, and write the failing tests.
 2. Let the ended record decide when the scope is missing.
-3. Decide the release, reserve or join a version, obtain independent review and run the final
-   gates.
+3. Join the open 0.8.4 reservation, obtain independent review and run the final gates.
 
 ## Validation Gates
 
@@ -112,7 +111,7 @@ never started.
 
 | Component | Impact | Release | Rationale |
 | --- | --- | --- | --- |
-| nib | patch | not decided | Compatible correction that prevents a loss of data; the release is to be decided and reserved, or joined, before integration. |
+| nib | patch | nib-folder-name-fixes | Compatible correction that prevents a loss of data; joins the unreleased 0.8.4, which T105 applied, without another bump. |
 
 ## Memory Impact
 
@@ -128,5 +127,5 @@ Rationale: The rule for deciding whether a subagent ran is recorded in
 - **2026-12-28:** On Linux, single-threaded, the 139 delegation tests of the library and the 27
   tests of `tests/delegation.rs` pass. No existing test was changed. `task verify`, macOS and
   Windows have not been run.
-- **Open:** `task versions:check` refuses a development spec whose version is not reserved, and
-  `task docs:check` and `task check` stop at that step.
+- **2026-12-28:** Decision: joins the open 0.8.4 reservation without another bump, because nib must
+  not delete finished work without a warning and 0.8.4 is not published yet.

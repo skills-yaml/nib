@@ -214,7 +214,11 @@ in `src/daemons/state/test_part_0.rs`, `src/tools/delegation/test_part_3.rs` and
   - In a small repository, limits chosen to end during the deletion also caused it: 2 of 100 runs
     with limits from 0 to 99 ms, and 13 of 100 from 35 to 55 ms. These numbers show only that the
     gap exists, not how often it is hit.
-  - From reading, no work is lost, but a renamed and possibly half deleted folder remains.
+  - A renamed and possibly half deleted folder remains. From reading, it holds no work of a
+    subagent, because this worktree was never handed to one. Files that somebody else put there are
+    deleted without a check. Without
+    [T124](T124_keep_the_work_of_an_ended_subagent.md), this cleanup could also delete the worktree
+    of a subagent that had ended; T124 names the cases that remain.
   - It is older than this change, and existing tests require that such a folder is kept. 0.8.4 ships
     with it, and [T123](../../backlog/tools-sandbox/T123_recover_state_left_by_an_interrupted_operation.md)
     follows next.
