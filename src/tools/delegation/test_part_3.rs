@@ -1026,6 +1026,42 @@ fn initial_and_revision_publications_stop_before_namespace_mutation_after_expiry
     assert_eq!(subagent_namespace_snapshot(&records), before_revision);
 }
 
+/// The time limit expires as soon as the record file is moved aside.
+#[test]
+fn a_subagent_stays_visible_when_the_limit_expires_during_a_record_revision() {
+    let root = tempfile::tempdir().expect("root");
+    let id = "sub-revision-interrupted";
+    let mut record = record_fixture(root.path(), id, "failed");
+    write_subagent_record(root.path(), &record).expect("first record");
+    let path = record_path(root.path(), id).expect("record path");
+    let mut expected = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&path)
+        .expect("record handle");
+    record.error = Some("revised".to_string());
+    record.updated_at = Utc::now();
+    let saved = persist_subagent_record_revision_with_refresh_hooks_and_timeout(
+        root.path(),
+        &record,
+        &mut expected,
+        Duration::from_secs(5),
+        || {
+            if path.exists() {
+                Ok(())
+            } else {
+                Err("the time limit expired".to_string())
+            }
+        },
+        || Ok(()),
+    );
+    let found = get_subagent_record_unreconciled(root.path(), id)
+        .unwrap_or_else(|error| panic!("{error} after {saved:?}"));
+    assert_eq!(found.error.is_some(), saved.is_ok(), "{saved:?}");
+    let listed = json!(list_subagents(root.path()).expect("list")).to_string();
+    assert!(listed.contains(id), "{listed}");
+}
+
 #[cfg(any(unix, windows))]
 #[test]
 fn paired_owner_cleanup_stops_at_its_quarantine_when_deadline_expires() {

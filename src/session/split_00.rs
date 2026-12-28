@@ -53,6 +53,20 @@ pub(crate) struct SessionNamespacePreparationPlan {
     pub(crate) identity_marker_bytes: Vec<u8>,
 }
 
+/// Deletes the identity marker or its anchor. Nothing recovers a deletion that
+/// stops halfway, so the guard is asked only before and after it.
+fn remove_identity_entry(
+    directory: &crate::daemons::state::StableDirectory,
+    path: &Path,
+    file: &File,
+    quarantine_prefix: &str,
+    mut guard: impl FnMut() -> Result<(), String>,
+) -> Result<(), String> {
+    guard()?;
+    directory.remove_file_if_matches(path, file, quarantine_prefix)?;
+    guard()
+}
+
 pub(crate) struct CreatedSessionDirectoryTree {
     pub(crate) parent: crate::daemons::state::StableDirectory,
     pub(crate) path: PathBuf,
@@ -545,7 +559,8 @@ impl SessionStorePreparation {
             let identity_file = identity_file.ok_or_else(|| {
                 "prepared session anchor has no retained identity authority".to_string()
             })?;
-            parent.remove_file_if_matches_with_guard(
+            remove_identity_entry(
+                &parent,
                 &anchor,
                 identity_file,
                 ".nib-session-preparation-anchor-delete-",
@@ -556,7 +571,8 @@ impl SessionStorePreparation {
             let identity_file = identity_file.ok_or_else(|| {
                 "prepared session marker has no retained identity authority".to_string()
             })?;
-            directory.remove_file_if_matches_with_guard(
+            remove_identity_entry(
+                &directory,
                 &visible,
                 identity_file,
                 ".nib-session-preparation-marker-delete-",
@@ -775,7 +791,8 @@ impl SessionStorePreparation {
         if !plan.retained_anchor_present {
             if let (Some(parent), Some(file)) = (sessions_parent.as_ref(), anchor_file.as_ref()) {
                 guard()?;
-                parent.remove_file_if_matches_with_guard(
+                remove_identity_entry(
+                    parent,
                     &anchor_path,
                     file,
                     ".nib-session-preparation-anchor-delete-",
@@ -786,7 +803,8 @@ impl SessionStorePreparation {
         if plan.retained_identity.is_none() {
             if let (Some(directory), Some(file)) = (sessions.as_ref(), visible_file.as_ref()) {
                 guard()?;
-                directory.remove_file_if_matches_with_guard(
+                remove_identity_entry(
+                    directory,
                     &visible_path,
                     file,
                     ".nib-session-preparation-marker-delete-",
@@ -898,7 +916,8 @@ impl SessionStorePreparation {
             let visible = self.sessions_dir.join(SESSION_DIRECTORY_IDENTITY_FILE);
             let anchor = session_directory_identity_anchor(&visible)?;
             if parent.path_exists(&anchor)? {
-                parent.remove_file_if_matches_with_guard(
+                remove_identity_entry(
+                    parent,
                     &anchor,
                     identity_file,
                     ".nib-session-preparation-anchor-delete-",
@@ -906,7 +925,8 @@ impl SessionStorePreparation {
                 )?;
             }
             if directory.path_exists(&visible)? {
-                directory.remove_file_if_matches_with_guard(
+                remove_identity_entry(
+                    directory,
                     &visible,
                     identity_file,
                     ".nib-session-preparation-marker-delete-",

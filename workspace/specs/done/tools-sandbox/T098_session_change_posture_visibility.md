@@ -1,12 +1,13 @@
 # T098: Visible Permission Posture After Session Changes
 
-State: test
+**Status:** Done.
+State: done
 Primary Feature: tools-sandbox
-Status Rationale: Confirmed shared development merge 5b363afc93c8e7b297e72775a8d2640960ec9e20 via PR #88 on 2026-12-27, pinned to independently reviewed head 3af063f with an identical tree; hosted Linux/macOS CI passed; patch 0.8.1 (nib-session-posture) applied once; development publication of 0.8.1 verified at 5b363af; AC-6 met on 2026-12-28 by CI run 52196160798 of 3cf6037, which contains this change; main delivery remains pending; T103, which fixes the Linux test failure of CI run 52208986079, is integrated at e12c14a, and the revision delivered to main needs its own passing run.
+Status Rationale: Confirmed shared development merge 5b363afc93c8e7b297e72775a8d2640960ec9e20 via PR #88 on 2026-12-27, pinned to independently reviewed head 3af063f with an identical tree; hosted Linux/macOS CI passed; patch 0.8.1 (nib-session-posture) applied once; development publication of 0.8.1 verified at 5b363af; AC-6 met on 2026-12-28 by CI run 52196160798 of 3cf6037, which contains this change; verified main delivery bf76e8e via PR #85 on 2026-12-28, pinned to head e4670d9 with an identical tree, after CI run 52273584995 passed on Linux, macOS and Windows at that head; publication tracked separately.
 
 ## Problem and Outcome
 
-Follow-up to [T094](../../test/tools-sandbox/T094_cli_permission_flags_and_command_unification.md).
+Follow-up to [T094](../../done/tools-sandbox/T094_cli_permission_flags_and_command_unification.md).
 The final review for main found that plain mode changes session without showing the new
 session's permissions. Resuming a session saved with `auto` or `full-access` prints no
 posture and no warning, although T094 AC-2, the README and the user guide promise one.
@@ -120,6 +121,8 @@ Rationale: The folder used for displayed posture and `/sandbox` checks is record
 - **2026-12-27:** Verified that public development-latest/nib-release.json binds 0.8.1 to 5b363afc93c8e7b297e72775a8d2640960ec9e20 with all four native archives (Release Artifacts run 52114870931, attempt 2). Marked nib-session-posture released.
 - **2026-12-27:** Completed the user guide text for AC-2 to AC-5 in PR #89. It documents behavior already released in 0.8.1, so no version change applies. AC-6 stayed open for Windows only.
 - **2026-12-28:** AC-6 met: full CI run [52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) of `3cf6037`, which contains this change, passed on Linux, macOS and Windows.
+- **2026-12-28:** PR [#85](https://github.com/skills-yaml/nib/pull/85) merged `development`
+  into `main` as `bf76e8e47abd3d44a093daaca9019b58a0e44376`. Moved to `done`.
 
 ## Integration Evidence
 
@@ -127,3 +130,22 @@ Revision: 5b363afc93c8e7b297e72775a8d2640960ec9e20
 Outcome: passed
 
 PR [#88](https://github.com/skills-yaml/nib/pull/88) merged into shared `development` on 2026-12-27T13:21:56Z, pinned to reviewed head `3af063f4e63cf7a033e6a8d08db6df57e93758b5`. The merged tree is identical to that head. Hosted Linux and macOS CI passed on both revisions. No second version bump was applied. AC-6 was open for Windows only at that point, and main delivery and production publication remain separate.
+
+## Main Merge Evidence
+
+Revision: bf76e8e47abd3d44a093daaca9019b58a0e44376
+Outcome: passed
+
+PR [#85](https://github.com/skills-yaml/nib/pull/85) merged `development` into shared `main` on
+2026-12-28T11:01:15Z, pinned to head `e4670d9499de5f195b2d9eea6dc41fc5022b3394`. The merged
+tree is identical to that head.
+
+Full CI run [52273584995](https://github.com/skills-yaml/nib/actions/runs/52273584995) passed
+on that head with no failed test: 4,843 test results on Linux, where the suite runs more than
+once, 2,191 on macOS and 2,035 on Windows. An independent final review approved the head
+without blocking findings and also ran the full suite on Linux: 2,241 tests passed. The review
+is recorded here, not on GitHub.
+
+CI and the production build for the merge commit itself had not finished when this was
+recorded; this evidence does not rely on them. Publication is tracked separately: a production
+release needs the approval of the owner and is not part of this evidence.

@@ -668,3 +668,18 @@ merge evidence recorded. Catalog, release reservations, and memory inbound links
 are reconciled. T023 remains the sole active development specification pending live
 provider qualification; publication remains tracked separately.
 
+## 2026-12-28 - Main delivery of 0.8.3, and sandbox levels lost by older versions
+
+- Type: fact
+- Source: merge of development into main at bf76e8e via PR #85
+- Confidence: high
+- Review: independent final review of e4670d9 and full CI on Linux, macOS and Windows
+- Supersedes: test state records for the 7 promoted specifications
+
+Content:
+
+T094, T098, T099, T100, T101, T103 and T104 are in `main` since 2026-12-28 and moved to
+`done`. Publication is tracked separately.
+
+If a version of nib older than 0.8.0 saves a session, it drops the sandbox level saved in
+that session, and 0.8.x then uses and shows the default. Reproduced with 0.7.3.

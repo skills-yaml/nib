@@ -1476,6 +1476,9 @@ the footer are those of the profile root, where runs work.
 Subagents use the configured sandbox level and permission mode, not the ones chosen
 for the session.
 
+If a version of nib older than 0.8.0 saves a session, the sandbox level chosen for that
+session is lost and the configured level applies again; choose it again with `/sandbox`.
+
 When the sandbox blocks a command (a read-only file system, or no network),
 nib asks whether to retry it outside the sandbox, showing the output line that
 matched. The retry runs the command, and any project scripts it starts, again on
@@ -1671,6 +1674,13 @@ not an enabled production contract. `nib doctor` reports production supervised-s
 availability separately from direct terminal fallback. Durable background terminal
 jobs, schedules, and nested subagents are rejected inside a foreground scope; top-level
 durable tasks retain their separate persisted worker ownership.
+
+If nib ends while a subagent runs, the subagent can stay `running` for a moment while its
+processes are stopped; the list then says that no running nib manages it. When nib cannot
+prove that the processes have ended, the subagent stays `running` with the outcome
+`recovery_required`, and its entry names its worktree and branch. nib removes neither, so
+you can take over the work with Git. Such a subagent cannot be cancelled. All other
+subagents are listed as usual.
 
 Session compression summarizes old context for the model without deleting the raw
 message audit trail. At agent-run startup, durable cron state determines whether

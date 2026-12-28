@@ -1,8 +1,9 @@
 # T103: Reliable Subagent Cleanup Lease Removal
 
-State: test
+**Status:** Done.
+State: done
 Primary Feature: tools-sandbox
-Status Rationale: Confirmed shared development merge e12c14ad7220f138d8a3ababd7ce7a80a198acf9 via PR #96 on 2026-12-28, pinned to head 6ee56c6 with an identical tree; independently reviewed at ebcd7f6 for locking and data integrity; hosted Linux/macOS CI passed on that head, and CI run 52230970954 passed on Linux, macOS and Windows for the same commit; patch 0.8.3 (nib-subagent-cleanup-lease) applied once; AC-3 narrowed on 2026-12-28 to reading a subagent and met on Linux only until hosted CI has run its test; listing is T106; development publication of 0.8.3 verified at e12c14a; macOS Tests have not run at e12c14a, because GitHub had no free machine; main delivery remains pending, and the revision delivered to main needs its own passing run.
+Status Rationale: Confirmed shared development merge e12c14ad7220f138d8a3ababd7ce7a80a198acf9 via PR #96 on 2026-12-28, pinned to head 6ee56c6 with an identical tree; independently reviewed at ebcd7f6 for locking and data integrity; hosted Linux/macOS CI passed on that head, and CI run 52230970954 passed on Linux, macOS and Windows for the same commit; patch 0.8.3 (nib-subagent-cleanup-lease) applied once; AC-3 narrowed on 2026-12-28 to reading a subagent and met on Linux, macOS and Windows; listing is T106; development publication of 0.8.3 verified at e12c14a; verified main delivery bf76e8e via PR #85 on 2026-12-28, pinned to head e4670d9 with an identical tree, after CI run 52273584995 passed on Linux, macOS and Windows at that head; publication tracked separately.
 
 ## Problem and Outcome
 
@@ -29,7 +30,7 @@ reader that has just found the lease can then fail to open it. Effects:
 - **Addition of 2026-12-28:** while a subagent stays `running` with `recovery_required`,
   listing fails every time, not once, and cancelling it fails too. Reading it by its ID
   works. This was observed on Linux with a missing cleanup lease. See
-  [T106](../../backlog/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md).
+  [T106](../../development/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md).
 
 **Target outcome:** removing one subagent's lease never disturbs another operation, and a
 finished subagent keeps its result when its lease cannot be removed in time.
@@ -42,14 +43,14 @@ finished subagent keeps its result when its lease cannot be removed in time.
 - Use the saved scope record when saving it reports an error too late.
 - Describe files that disappear during the check before an unfinished state move
   correctly (follow-up to
-  [T099](../../test/architecture/T099_reliable_state_migration_resume.md)).
+  [T099](../../done/architecture/T099_reliable_state_migration_resume.md)).
 
 ### Non-Goals
 
 - Changing the lock time limit.
 - Automatic recovery of a lost supervisor on macOS and Windows.
 - Changing the format of saved results.
-- Listing subagents while one of them needs recovery ([T106](../../backlog/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md)).
+- Listing subagents while one of them needs recovery ([T106](../../development/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md)).
 
 ## Acceptance Criteria
 
@@ -68,7 +69,7 @@ finished subagent keeps its result when its lease cannot be removed in time.
 that is missing without proof of cleanup is still reported" and did not say by which
 operation. The new test showed that listing subagents fails in this case instead of
 reporting the subagent. That defect is older than this task, which did not change the code
-concerned, and has its own spec, [T106](../../backlog/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md).
+concerned, and has its own spec, [T106](../../development/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md).
 
 ## Acceptance Evidence
 
@@ -83,10 +84,10 @@ tests passed on Linux, macOS and Windows in hosted CI run
   `a_busy_store_lock_does_not_lose_a_finished_result` and
   `subagents_that_finish_together_keep_their_results` use real supervised processes and
   run on Linux only.
-- **AC-3 as narrowed: met on Linux only.**
+- **AC-3 as narrowed: met.**
   `an_unfinished_subagent_without_its_cleanup_lease_needs_recovery` was added after
-  `6ee56c6` and passed locally on Linux. It is not specific to Linux, but hosted CI has not
-  run it yet, so macOS and Windows are open. It reads a subagent twice, before and after its
+  `6ee56c6`. It passed on Linux, macOS and Windows in run
+  [52273584995](https://github.com/skills-yaml/nib/actions/runs/52273584995) of `e4670d9`. It reads a subagent twice, before and after its
   cleanup began: the subagent stays `running` with `recovery_required`, and its scope record
   is kept.
 - **AC-4: met.** `cleanup_lease_final_delete_preserves_quarantine_after_deadline_expiry` and
@@ -98,8 +99,10 @@ tests passed on Linux, macOS and Windows in hosted CI run
 - **AC-6: met.** `a_completion_saved_before_its_limit_is_used`.
 - **AC-7: met.** `a_file_that_disappears_during_the_check_is_not_named_as_a_file_to_move`.
   For Windows, see the known limits.
-- **AC-8: met for this revision.** `task verify` on Linux and the hosted run passed,
-  including Windows. The revision delivered to `main` needs its own passing run.
+- **AC-8: met.** `task verify` on Linux and the hosted run passed,
+  including Windows. The
+  revision delivered to `main` passed in run
+  [52273584995](https://github.com/skills-yaml/nib/actions/runs/52273584995) on all three platforms.
 
 ## Test Evidence
 
@@ -150,7 +153,7 @@ the merge:
 - Known limits:
   - While one subagent needs recovery, for example because its cleanup lease is missing,
     listing subagents fails every time and that subagent cannot be cancelled. Reading a
-    subagent by its ID works. This was observed on Linux. See [T106](../../backlog/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md).
+    subagent by its ID works. This was observed on Linux. See [T106](../../development/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md).
   - If the scope cannot be marked complete within its time limit, for example because the
     lock stays busy, the output is still lost and the subagent is not recorded as
     completed.
@@ -207,6 +210,9 @@ recorded in [workspace/agents/memory/decisions.md](../../../agents/memory/decisi
     not start.
   - The identical tree at `6ee56c6` passed on Linux, macOS and Windows in run 52230970954. The
     revision delivered to `main` still needs its own full pass.
+- **2026-12-28:** PR [#85](https://github.com/skills-yaml/nib/pull/85) merged `development`
+  into `main` as `bf76e8e47abd3d44a093daaca9019b58a0e44376`. Moved to `done`. AC-3 as narrowed
+  and AC-8 are met on every platform.
 
 ## Integration Evidence
 
@@ -217,3 +223,22 @@ PR [#96](https://github.com/skills-yaml/nib/pull/96) merged into shared `develop
 head `6ee56c6d95b5209122b04b0f2bad40542bf0eb77`. The merged tree is identical to that head. Pull request run [52239752152](https://github.com/skills-yaml/nib/actions/runs/52239752152) passed on
 Linux and macOS; `Windows Tests` does not run for pull requests into `development`. It
 passed in run [52230970954](https://github.com/skills-yaml/nib/actions/runs/52230970954) of the same commit. No second version bump was applied. Main delivery and publication are separate.
+
+## Main Merge Evidence
+
+Revision: bf76e8e47abd3d44a093daaca9019b58a0e44376
+Outcome: passed
+
+PR [#85](https://github.com/skills-yaml/nib/pull/85) merged `development` into shared `main` on
+2026-12-28T11:01:15Z, pinned to head `e4670d9499de5f195b2d9eea6dc41fc5022b3394`. The merged
+tree is identical to that head.
+
+Full CI run [52273584995](https://github.com/skills-yaml/nib/actions/runs/52273584995) passed
+on that head with no failed test: 4,843 test results on Linux, where the suite runs more than
+once, 2,191 on macOS and 2,035 on Windows. An independent final review approved the head
+without blocking findings and also ran the full suite on Linux: 2,241 tests passed. The review
+is recorded here, not on GitHub.
+
+CI and the production build for the merge commit itself had not finished when this was
+recorded; this evidence does not rely on them. Publication is tracked separately: a production
+release needs the approval of the owner and is not part of this evidence.

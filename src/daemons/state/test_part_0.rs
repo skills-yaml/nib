@@ -1760,3 +1760,162 @@ fn late_quarantine_substitution_is_preserved() {
     );
     assert_eq!(fs::read(displaced).expect("expected quarantine"), b"old");
 }
+
+/// Saves `new` over `old` with a guard that expires at one call after the
+/// other, until a save succeeds. Returns one line for each expired call that
+/// left the target or a later save damaged.
+fn damage_by_expired_guard_call(old: Option<&[u8]>) -> Vec<String> {
+    const PREFIX: &str = ".guard-position-";
+    let new: &[u8] = b"complete new state";
+    let mut damage = Vec::new();
+    for allowed_calls in 0..200 {
+        let root = tempdir().expect("tempdir");
+        let target = root.path().join("record.json");
+        if let Some(old) = old {
+            fs::write(&target, old).expect("old state");
+        }
+        let directory = StableDirectory::open(root.path()).expect("stable directory");
+        let previous = root.path().join(
+            deterministic_previous_artifact_name(PREFIX, std::ffi::OsStr::new("record.json"))
+                .expect("previous artifact name"),
+        );
+        let opened = old.map(|_| directory.open_read(&target).expect("old handle"));
+        let mut calls = 0;
+        let result = directory.save_bytes_atomically_expected_with_receipt_and_guard(
+            &target,
+            new,
+            PREFIX,
+            opened
+                .as_ref()
+                .map_or(FileExpectation::Missing, FileExpectation::Present),
+            || {
+                calls += 1;
+                if calls > allowed_calls {
+                    Err("the time limit expired".to_string())
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        drop(opened);
+
+        let current = fs::read(&target).ok();
+        let published = current.as_deref() == Some(new);
+        let mut found = Vec::new();
+        if !published && current.as_deref() != old {
+            found.push(match &current {
+                Some(_) => "the target has foreign content".to_string(),
+                None => "the target is missing".to_string(),
+            });
+        }
+        if previous.exists() {
+            found.push("the previous file remains".to_string());
+        }
+        let finished = match result {
+            Ok(_) => {
+                assert!(published, "a successful save published its content");
+                true
+            }
+            Err(error) => {
+                assert!(
+                    error.message.contains("the time limit expired"),
+                    "{}",
+                    error.message
+                );
+                if error.receipt.is_some() != published {
+                    found.push("the receipt does not match the target".to_string());
+                }
+                false
+            }
+        };
+        let reopened = current
+            .is_some()
+            .then(|| directory.open_read(&target).expect("current handle"));
+        if let Err(error) = directory.save_bytes_atomically_expected_with_receipt_and_guard(
+            &target,
+            b"later state",
+            PREFIX,
+            reopened
+                .as_ref()
+                .map_or(FileExpectation::Missing, FileExpectation::Present),
+            || Ok(()),
+        ) {
+            found.push(format!("the next save fails: {}", error.message));
+        }
+        if !found.is_empty() {
+            damage.push(format!("call {}: {}", allowed_calls + 1, found.join("; ")));
+        }
+        if finished {
+            assert!(allowed_calls > 0, "the save never asked its guard");
+            return damage;
+        }
+    }
+    panic!("no save succeeded");
+}
+
+#[test]
+fn an_expired_guard_never_interrupts_the_replacement_of_a_file() {
+    let damage = damage_by_expired_guard_call(Some(b"complete old state"));
+    assert!(damage.is_empty(), "{}", damage.join("\n"));
+}
+
+#[test]
+fn an_expired_guard_leaves_a_new_file_absent_or_complete() {
+    let damage = damage_by_expired_guard_call(None);
+    assert!(damage.is_empty(), "{}", damage.join("\n"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_publication_restores_the_old_file_after_the_guard_expired() {
+    const PREFIX: &str = ".guard-rollback-";
+    let root = tempdir().expect("tempdir");
+    let target = root.path().join("record.json");
+    fs::write(&target, b"old state").expect("old state");
+    let directory = StableDirectory::open(root.path()).expect("stable directory");
+    let expected = directory.open_read(&target).expect("old handle");
+    let temporary = directory
+        .deterministic_artifact_path(&target, PREFIX, ".tmp")
+        .expect("temporary path");
+    let moved = std::cell::Cell::new(false);
+
+    let failure = directory
+        .save_bytes_atomically_expected_with_all_hooks_guarded(
+            &target,
+            b"new state",
+            PREFIX,
+            AtomicSaveExpectation {
+                require_attached_before_commit: true,
+                file: FileExpectation::Present(&expected),
+                retain_publication_lock: false,
+            },
+            AtomicSaveHooks {
+                before_commit: || Ok(()),
+                after_evacuation: || {
+                    moved.set(true);
+                    fs::remove_file(&temporary).expect("remove the new state");
+                },
+                before_receipt: || {},
+            },
+            &mut || {
+                if moved.get() {
+                    Err("the time limit expired".to_string())
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .expect_err("a missing new state cannot be published");
+
+    assert!(moved.get());
+    assert!(failure.receipt.is_none());
+    assert!(
+        failure.message.contains("failed to publish"),
+        "{}",
+        failure.message
+    );
+    assert_eq!(
+        namespace_snapshot(root.path()),
+        [("record.json".into(), b"old state".to_vec())]
+    );
+}

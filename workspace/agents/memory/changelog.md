@@ -1138,3 +1138,70 @@ Content:
 
 Recorded in `decisions.md` that checks use the real folder of a command, not the redacted
 one in its result. T104 is in `development`.
+
+## 2026-12-28 - T105: a check saves the real folder unless it holds a configured secret
+
+- Type: decision
+- Source: T105
+- Confidence: high
+- Review: independent review of plan verification before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` when the real folder of a plan check is saved. T105 is in
+`development`.
+
+## 2026-12-28 - T106: one subagent never fails the whole list
+
+- Type: decision
+- Source: T106
+- Confidence: high
+- Review: independent review of the lease check before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` how the subagent list treats a subagent that no running nib
+manages, which lease files are kept, and how the MCP server redacts its errors. T106 is in
+`development`.
+
+## 2026-12-28 - Seven specifications moved to done on main delivery of 0.8.3
+
+- Type: milestone
+- Source: merge of development into main at bf76e8e via PR #85
+- Confidence: high
+- Review: independent final review of e4670d9 and full CI on Linux, macOS and Windows
+- Supersedes: none
+
+Content:
+
+Moved T094, T098, T099, T100, T101, T103 and T104 to `done`. Recorded in `facts.md` this
+delivery and that versions older than 0.8.0 drop a session's saved sandbox level.
+
+## 2026-12-28 - T120: completed replacement of state files
+
+- Type: decision
+- Source: T120
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` that a time limit or another check can stop the replacement of a state
+file only before the old file is moved, that creating and filling a file is not interrupted, and
+when recovery may remove a temporary file.
+
+## 2026-12-28 - T124: a missing process scope does not prove that a subagent never ran
+
+- Type: decision
+- Source: T124
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` how nib decides whether a subagent ran when its process scope is
+missing. T124 is in `development`.

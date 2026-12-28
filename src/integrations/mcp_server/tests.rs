@@ -288,8 +288,18 @@ pub(crate) fn test_cancellation_audit(
     session_id: &str,
     tool_name: &str,
 ) -> (McpCancellationAuditGuard, Arc<McpCancellationAuditState>) {
+    test_cancellation_audit_with(store, session_id, tool_name, McpRedactor::of_store(store))
+}
+
+pub(crate) fn test_cancellation_audit_with(
+    store: &SessionStore,
+    session_id: &str,
+    tool_name: &str,
+    redactor: McpRedactor,
+) -> (McpCancellationAuditGuard, Arc<McpCancellationAuditState>) {
     let state = Arc::new(McpCancellationAuditState {
         session_store: store.clone(),
+        redactor,
         session_id: session_id.to_string(),
         tool_name: tool_name.to_string(),
         cancellation_id: uuid::Uuid::new_v4().to_string(),
@@ -321,6 +331,8 @@ pub(crate) fn tool_request(name: &str, arguments: Value) -> Value {
     })
 }
 
+#[path = "public_text_tests.rs"]
+mod public_text_tests;
 #[path = "test_part_0.rs"]
 mod test_part_0;
 #[path = "test_part_1.rs"]

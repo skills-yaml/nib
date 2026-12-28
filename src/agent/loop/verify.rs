@@ -533,8 +533,53 @@ pub(crate) fn audited_tool_evidence(
             .and_then(Value::as_str)
             .is_some_and(|permission| matches!(permission, "safe" | "destructive")),
     });
-    let worktree_identity = record.and_then(|record| record.worktree_path.clone());
-    Ok((mutates_content, worktree_identity))
+    let recorded_folder = record.and_then(|record| record.worktree_path.clone());
+    Ok((mutates_content, recorded_folder))
+}
+
+/// The folder in which a plan check ran. The path in the call's record is
+/// redacted and can name a folder that does not exist.
+#[derive(Clone)]
+pub(crate) struct CheckedFolder {
+    /// The real path, or `None` when it holds a configured secret and so must
+    /// not be saved.
+    real: Option<String>,
+    /// The redacted path, for events.
+    shown: String,
+}
+
+impl CheckedFolder {
+    pub(crate) fn new(executor: &ToolExecutor, folder: &Path) -> Self {
+        let real = folder.to_string_lossy();
+        Self {
+            shown: executor.redact_text(&real),
+            real: (!executor.contains_configured_secret(&real)).then(|| real.into_owned()),
+        }
+    }
+
+    /// The folder of the executor's last call, which must be the one its
+    /// record names. A call without a recorded folder ran in the project.
+    pub(crate) fn of_last_call(
+        executor: &ToolExecutor,
+        recorded: Option<&str>,
+        project_root: &Path,
+    ) -> Result<Self, String> {
+        let Some(recorded) = recorded else {
+            return Ok(Self::new(executor, project_root));
+        };
+        executor
+            .last_worktree
+            .as_deref()
+            .map(|folder| Self::new(executor, folder))
+            .filter(|folder| folder.shown == recorded)
+            .ok_or_else(|| {
+                "the folder of the verification does not match its recorded tool call".to_string()
+            })
+    }
+
+    fn saved(&self) -> &str {
+        self.real.as_deref().unwrap_or(&self.shown)
+    }
 }
 
 pub(crate) fn compute_verification_content_identity(
@@ -820,7 +865,7 @@ pub(crate) fn finish_plan_verification(
     expected_plan_id: Option<&str>,
     normalized_goal: &str,
     obligation_id: &str,
-    worktree_identity: Option<&str>,
+    folder: &CheckedFolder,
     result: &crate::tools::ToolResult,
 ) -> Result<(), String> {
     let invocation_id = result.invocation_id;
@@ -874,8 +919,10 @@ pub(crate) fn finish_plan_verification(
     };
     let mut identity_scope = None;
     let content_identity = if success {
-        let root = worktree_identity.ok_or_else(|| {
-            format!("successful verification obligation {obligation_id:?} has no worktree")
+        let root = folder.real.as_deref().ok_or_else(|| {
+            format!(
+                "verification {obligation_id:?} passed but cannot be recorded: the path of its folder contains a configured secret, which nib does not save; rename or move the project folder"
+            )
         })?;
         identity_scope = in_place_identity_scope(&snapshot, obligation, root, invocation_id);
         Some(match &identity_scope {
@@ -887,6 +934,12 @@ pub(crate) fn finish_plan_verification(
     } else {
         None
     };
+    // The scope's root is the checked folder or one above it, so it holds no
+    // configured secret here; it may still look like one.
+    let shown_scope = identity_scope.as_ref().map(|scope| {
+        let root = crate::interactive::bounded_public_text(&scope.root, &[], usize::MAX, true);
+        json!({"root": root, "paths": scope.paths})
+    });
     store
         .update_session(session_id, |session| {
             let matches = session.plan.as_ref().is_some_and(|plan| {
@@ -912,7 +965,7 @@ pub(crate) fn finish_plan_verification(
                 .finish_verification(
                     obligation_id,
                     invocation_id,
-                    worktree_identity,
+                    Some(folder.saved()),
                     content_identity.clone(),
                     success,
                     reason.clone(),
@@ -938,9 +991,9 @@ pub(crate) fn finish_plan_verification(
                     "step_index": step_index,
                     "verification_id": obligation_id,
                     "invocation_id": invocation_id,
-                    "worktree_identity": worktree_identity,
+                    "worktree_identity": folder.shown,
                     "content_identity": content_identity,
-                    "identity_scope": identity_scope,
+                    "identity_scope": shown_scope,
                     "status": if success { "passed" } else { "failed" },
                     "reason": reason,
                 }),

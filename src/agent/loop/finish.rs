@@ -844,7 +844,7 @@ pub(crate) fn persist_instruction_context_block(
     active_plan_id: Option<&str>,
     normalized_goal: &str,
     stage: &str,
-    error: &str,
+    error: &InstructionContextError,
 ) -> Result<(), String> {
     store
         .update_session(session_id, |session| {
@@ -857,7 +857,7 @@ pub(crate) fn persist_instruction_context_block(
                 if let Some(step) = plan.steps.get_mut(plan.current_step_index) {
                     if step.status != "Completed" {
                         step.status = "Blocked".to_string();
-                        step.outcome = Some(error.to_string());
+                        step.outcome = Some(error.text().to_string());
                         step.updated_at = Some(Utc::now());
                     }
                 }
@@ -867,7 +867,7 @@ pub(crate) fn persist_instruction_context_block(
                 "instruction_context_missing",
                 json!({
                     "stage": stage,
-                    "error": error,
+                    "error": error.text(),
                     "action": "restore readable bounded project instructions or increase the context budget, then retry the same plan",
                 }),
             );
@@ -883,10 +883,10 @@ pub(crate) async fn reconcile_preflight_instruction_failure(
     session_id: &str,
     normalized_goal: &str,
     stage: &str,
-    error: String,
+    error: InstructionContextError,
     stream_tx: &Option<Sender<StreamEvent>>,
 ) -> Result<AgentRunSummary, String> {
-    let message = instruction_context_user_message(&error);
+    let message = error.user_message();
     persist_instruction_context_block(store, session_id, None, normalized_goal, stage, &error)?;
     append_assistant_if_allowed(store, session_id, &message)?;
     let tool_call_count = store
@@ -1388,7 +1388,11 @@ pub(crate) fn redact_provider_failure(
     ))
 }
 
+/// Maintenance errors can contain the path of the state folder, so they are
+/// redacted before they are saved.
+#[expect(clippy::too_many_arguments, reason = "one audit record")]
 pub(crate) fn record_curator_tool_call(
+    executor: &ToolExecutor,
     store: &SessionStore,
     session_id: &str,
     profile_id: &str,
@@ -1420,6 +1424,10 @@ pub(crate) fn record_curator_tool_call(
             "message": error.unwrap_or("curator maintenance failed"),
         }),
     };
+    let mut boundaries = config.execution.boundaries.clone();
+    for path in &mut boundaries.allow_write {
+        *path = executor.redact_text(path);
+    }
     store
         .record_tool_call(ToolCallRecord {
             invocation_id: Some(crate::tools::ToolInvocationId::new()),
@@ -1434,15 +1442,15 @@ pub(crate) fn record_curator_tool_call(
                 "policy_decision": policy_decision,
                 "policy_source": "daemons.allow_destructive_cleanup",
             }),
-            result: Some(result),
-            error: error.map(str::to_string),
+            result: Some(executor.redact_value(result)),
+            error: error.map(|error| executor.redact_text(error)),
             duration_seconds: Some(duration_seconds),
             worktree_path: None,
             timestamp: Some(Utc::now()),
             provider: Some("internal-daemon".to_string()),
             sandbox_profile: None,
             bwrap_args: None,
-            boundaries: Some(config.execution.boundaries.clone()),
+            boundaries: Some(boundaries),
             plan_id: None,
             changed_paths: None,
         })

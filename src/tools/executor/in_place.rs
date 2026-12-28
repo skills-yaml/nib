@@ -87,7 +87,20 @@ impl ToolExecutor {
         let top = self.project_root.canonicalize().ok()?;
         execution_root
             .starts_with(&top)
-            .then(|| (self.redact_text(&top.to_string_lossy()), top))
+            .then(|| (self.recorded_top(&top), top))
+    }
+
+    /// The project top as saved in a change record. It is compared with real
+    /// folders later, so it is the real path, unless that holds a configured
+    /// secret: the redacted path then matches nothing and the changes count
+    /// as unknown.
+    fn recorded_top(&self, top: &Path) -> String {
+        let real = top.to_string_lossy();
+        if self.contains_configured_secret(&real) {
+            self.redact_text(&real)
+        } else {
+            real.into_owned()
+        }
     }
 
     /// The record for a call refused before it ran: in place it changed

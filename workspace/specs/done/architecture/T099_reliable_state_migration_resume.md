@@ -1,8 +1,9 @@
 # T099: Reliable Resume of the Runtime State Move
 
-State: test
+**Status:** Done.
+State: done
 Primary Feature: architecture
-Status Rationale: Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to head 1025011 with an identical tree, whose code was independently reviewed at 3cf6037; hosted Linux/macOS CI passed on that head, and CI run 52196160798 passed on Linux, macOS and Windows for the same code; patch 0.8.2 (nib-reliability-fixes) applied once; development publication of 0.8.2 verified at 035377b; main delivery remains pending; T103, which fixes the cause of the Linux test failure of CI run 52208986079 at 035377b, is integrated at e12c14a, and the revision delivered to main needs its own passing run.
+Status Rationale: Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to head 1025011 with an identical tree, whose code was independently reviewed at 3cf6037; hosted Linux/macOS CI passed on that head, and CI run 52196160798 passed on Linux, macOS and Windows for the same code; patch 0.8.2 (nib-reliability-fixes) applied once; development publication of 0.8.2 verified at 035377b; verified main delivery bf76e8e via PR #85 on 2026-12-28, pinned to head e4670d9 with an identical tree, after CI run 52273584995 passed on Linux, macOS and Windows at that head; publication tracked separately.
 
 ## Problem and Outcome
 
@@ -71,9 +72,10 @@ tests passed on Linux, macOS and Windows in hosted CI run
   passed on Windows.
 - **AC-6: met.** Tests on Linux and macOS cover links; the independent data-integrity
   review approved the change.
-- **AC-7: met for this revision.** The guide describes the behavior; `task docs:check`,
-  `task verify` on Linux and the hosted run passed, including Windows. The revision
-  delivered to `main` needs its own passing run.
+- **AC-7: met.** The guide describes the behavior; `task docs:check`,
+  `task verify` on Linux and the hosted run passed, including Windows. The
+  revision delivered to `main` passed in run
+  [52273584995](https://github.com/skills-yaml/nib/actions/runs/52273584995) on all three platforms.
 - **AC-8: met.** Lease, heartbeat and doctor command tests. The test with a record of
   a live process runs on Linux only, where nib supervises commands.
 - **AC-9: met.** Test with two profile roots.
@@ -170,8 +172,10 @@ Rationale: The resume order and the rules for which copy gives way are recorded 
   profile loading was then checked. The tests for the refusals that were wrong failed
   before the fix and pass with it. The refusals that remain for files, folders and
   permissions name the path and a step; tests do that step for the common ones and start
-  again. If a "state moved" marker cannot be written when nothing is left to move, nib
-  starts, and every later start tries again. The kill tests completed again at every step.
+  again. If a "state moved" marker cannot be written while the only entries left in the
+  project are ones that cannot be moved, such as conflicting copies, nib starts, and every
+  later start tries again. If no entry is left at all, nib stops, and the message names the
+  folder and a step that works. The kill tests completed again at every step.
 - **2026-12-28:** The independent data-integrity review approved the range
   7d946c7..3cf6037 without blocking findings.
 - **2026-12-28:** Full CI run [52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) (unmodified workflow) passed for 3cf6037
@@ -189,7 +193,7 @@ Rationale: The resume order and the rules for which copy gives way are recorded 
   The Linux steps after the failed test (runtime coverage, release binary qualification,
   interactive smoke and owner-loss smoke) were skipped, so that run gives no Linux result
   for them at `035377b`.
-- **Open for the delivery to `main`:** in run 52208986079 the Linux test
+- **Held back the delivery to `main`, resolved on 2026-12-28:** in run 52208986079 the Linux test
   `dropping_the_runtime_cannot_leave_a_spawned_record_running` (`tests/delegation.rs:388`)
   failed, because a process cleanup lease file no longer existed when it was re-opened. The
   same test passed in the other runs of this code. A test that fixes the order of events
@@ -197,8 +201,10 @@ Rationale: The resume order and the rules for which copy gives way are recorded 
   [T103](../tools-sandbox/T103_reliable_subagent_cleanup_lease_removal.md)
   fixes this and is integrated into `development` at `e12c14a`. T099 did not introduce it:
   nothing in `src/sandbox/process` or `src/daemons/state` changed between `7d946c7` and
-  `035377b`. The delivery, also of T094, T098, T100 and T101, still needs a passing run of
-  the revision that goes to `main`.
+  `035377b`. With that fix, the test and the full suite passed on Linux, macOS and Windows in
+  run [52273584995](https://github.com/skills-yaml/nib/actions/runs/52273584995) of the revision that went to `main`; this test runs on Linux only.
+- **2026-12-28:** PR [#85](https://github.com/skills-yaml/nib/pull/85) merged `development`
+  into `main` as `bf76e8e47abd3d44a093daaca9019b58a0e44376`. Moved to `done`.
 - Known follow-ups from the review, not fixed: the message for a full disk does not name a
   step; the reason why a "state moved" marker could not be written is not shown to the
   user; `nib doctor` prints paths that start with `\\?\` on Windows.
@@ -226,3 +232,22 @@ head `1025011f7792e761edc3a9781247b6ebbc9497af`. The merged tree is identical to
 Linux and macOS; `Windows Tests` does not run for pull requests into `development`. It
 passed in run [52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) of `3cf6037`, whose code and tests are identical; only spec files
 changed after it. No second version bump was applied. Main delivery and publication are separate.
+
+## Main Merge Evidence
+
+Revision: bf76e8e47abd3d44a093daaca9019b58a0e44376
+Outcome: passed
+
+PR [#85](https://github.com/skills-yaml/nib/pull/85) merged `development` into shared `main` on
+2026-12-28T11:01:15Z, pinned to head `e4670d9499de5f195b2d9eea6dc41fc5022b3394`. The merged
+tree is identical to that head.
+
+Full CI run [52273584995](https://github.com/skills-yaml/nib/actions/runs/52273584995) passed
+on that head with no failed test: 4,843 test results on Linux, where the suite runs more than
+once, 2,191 on macOS and 2,035 on Windows. An independent final review approved the head
+without blocking findings and also ran the full suite on Linux: 2,241 tests passed. The review
+is recorded here, not on GitHub.
+
+CI and the production build for the merge commit itself had not finished when this was
+recorded; this evidence does not rely on them. Publication is tracked separately: a production
+release needs the approval of the owner and is not part of this evidence.

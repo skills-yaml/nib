@@ -1117,3 +1117,87 @@ The `cwd` in a tool result is redacted: it can name a folder that does not exist
 different folders can look the same. A check that needs the real folder takes it from
 `ToolExecutor::last_terminal_cwd`, which belongs to the latest call only and is never saved
 or shown. Without a real folder, the merge of a subagent's work is refused.
+
+## 2026-12-28 - T105: a check saves the real folder unless it holds a configured secret
+
+- Type: decision
+- Source: T105
+- Confidence: high
+- Review: independent review of plan verification before delivery
+- Supersedes: none
+
+Content:
+
+Plan checks take their folder from `ToolExecutor::last_worktree`, which must match the
+redacted folder in the audited call. The check and the changed files record save the real
+path, because both are compared with files later. A path that contains a configured secret
+is not saved in the session: a passed check is refused and the changed files are unknown.
+A path that only looks like a secret may be saved there and as the project root in
+`run_started`; other events and displayed text show it redacted. Errors about project
+instructions are saved and shown only as `InstructionContextError`, which redacts them when
+it is created. Limits: nib's own state files contain the folder name, because nib finds the
+project by it, and errors of timers are not redacted yet (T108).
+
+## 2026-12-28 - T106: one subagent never fails the whole list
+
+- Type: decision
+- Source: T106
+- Confidence: high
+- Review: independent review of the lease check before delivery
+- Supersedes: none
+
+Content:
+
+A running subagent whose owner lease nobody holds is a valid state: nib was killed, and
+cleanup is still running or cannot be proved. Listing explains it in that subagent's entry
+and never fails because of it. The explanation is shown and not saved in the subagent
+record. When an MCP client cancels such a subagent, the session keeps it, redacted. The lease
+check deletes a lease only while it holds that lease's lock and after it has read the records
+again: a running record keeps its lease files, also one that an interrupted deletion has
+renamed, and so does any record that cannot be read. The order matters, because the nib that
+creates a lease holds its lock until the record is saved. A rare gap remains: a record that is
+replaced while the folder is read can be missed, and its lease files can then be deleted
+(T109).
+
+The MCP server sends, saves and prints an error only as fixed text or after redaction with the
+configured and profile secrets. If the profile cannot be loaded, it uses fixed text.
+
+## 2026-12-28 - T120: a check may stop a replacement only before the old file is moved
+
+- Type: decision
+- Source: T120
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none
+
+Content:
+
+The caller's check (time limit, lock or folder) can stop the replacement of a state file only
+while the old file is in place. After that the replacement finishes, or the old file is moved
+back, and neither step asks the check. The last check still reports the failure, so an error can
+mean "saved": the receipt says so, and callers read the file again instead of assuming that
+nothing changed. New code that moves a state file and accepts such a check follows this rule.
+
+A step that creates a file and fills it, or that starts a deletion nobody recovers, finishes
+without asking the check. Recovery may remove a temporary file only if its content cannot have been
+published. A test of an expired check must run a different operation afterwards, not only the same
+one again.
+
+Two deletions do not follow this yet. The shared deletion of state files can leave a renamed file,
+which its callers finish later. The deletion of a worktree can leave a renamed folder, which every
+later cleanup refuses (T123).
+
+## 2026-12-28 - T124: a missing process scope does not prove that a subagent never ran
+
+- Type: decision
+- Source: T124
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none
+
+Content:
+
+nib removes the process scope of a subagent also after a normal end. Code that may delete a record,
+worktree or branch must not take its absence as "never ran". The ended record decides: only its
+proof that the launch was stopped before it began allows the deletion. Without a proof, the work is
+kept.

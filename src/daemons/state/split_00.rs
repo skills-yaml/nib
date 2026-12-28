@@ -414,6 +414,7 @@ impl StableDirectory {
         self.open_owned_child(path)
     }
 
+    #[cfg(test)]
     pub(crate) fn create_owned_child_directory_until(
         &self,
         path: &Path,

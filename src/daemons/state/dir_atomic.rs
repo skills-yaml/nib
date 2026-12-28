@@ -75,10 +75,33 @@ impl StableDirectory {
             .map_err(|error| format!("failed to lock temporary state file: {error}"))?;
         let mut evacuated_previous = None;
         let mut exact_publication_committed = false;
+        // The caller's guard may stop the transaction only while the target is
+        // untouched. Once the old file is moved aside or the new one published,
+        // stopping would leave a missing or ambiguous target, so the remaining
+        // steps finish and the last guard call below reports the expiry.
+        let must_finish = std::cell::Cell::new(false);
+        let mut step_guard = || {
+            if must_finish.get() {
+                Ok(())
+            } else {
+                namespace_guard()
+            }
+        };
+        let restore_previous = |error: String, previous_file: &File| match self
+            .rollback_previous_file_guarded(path, &previous_path, previous_file, &mut || Ok(()))
+        {
+            Ok(()) => error,
+            Err(rollback_error) if self.verify_file_identity(path, previous_file).is_ok() => {
+                format!("{error}; the prior state is back in place, but finishing the restore failed: {rollback_error}")
+            }
+            Err(rollback_error) => {
+                format!("{error}; failed to restore the prior state: {rollback_error}")
+            }
+        };
         let write_result = (|| {
-            namespace_guard()?;
+            step_guard()?;
             file.write_all(encoded).map_err(|error| error.to_string())?;
-            namespace_guard()?;
+            step_guard()?;
             file.sync_all().map_err(|error| error.to_string())?;
             let before_commit_attachment_error = self.verify_visible().err();
             if require_attached_before_commit {
@@ -87,62 +110,48 @@ impl StableDirectory {
                 }
             }
             self.verify_file_expectation(path, expected)?;
-            namespace_guard()?;
+            step_guard()?;
             before_commit()?;
-            namespace_guard()?;
+            step_guard()?;
             self.verify_file_identity(&temporary_path, &file)?;
 
             if let FileExpectation::Present(previous_file) = expected {
-                namespace_guard()?;
+                step_guard()?;
+                must_finish.set(true);
                 if let Err(error) = self.move_open_file_no_replace_bound_guarded(
                     path,
                     previous_file,
                     &previous_path,
-                    namespace_guard,
+                    &mut step_guard,
                 ) {
-                    if let Ok(opened_previous) = self.open_read(&previous_path) {
-                        let _ = self.rollback_previous_file_guarded(
-                            path,
-                            &previous_path,
-                            &opened_previous,
-                            namespace_guard,
-                        );
-                    }
-                    return Err(error);
+                    return Err(match self.open_read(&previous_path) {
+                        Ok(opened_previous) => restore_previous(error, &opened_previous),
+                        Err(_) => error,
+                    });
                 }
-                evacuated_previous = Some(self.open_read(&previous_path)?);
+                evacuated_previous = Some(
+                    self.open_read(&previous_path)
+                        .map_err(|error| restore_previous(error, previous_file))?,
+                );
             } else {
                 self.verify_file_expectation(path, FileExpectation::Missing)?;
             }
             after_evacuation();
-            pause_atomic_publication_phase(path, encoded, "after_evacuation")?;
-
-            namespace_guard()?;
-            let publication = match self.publish_open_file_no_replace_guarded(
-                &temporary_path,
-                &file,
-                path,
-                namespace_guard,
-            ) {
-                Ok(publication) => publication,
-                Err(error) => {
-                    if let Some(previous_file) = evacuated_previous.as_ref() {
-                        let rollback = self.rollback_previous_file_guarded(
-                            path,
-                            &previous_path,
-                            previous_file,
-                            namespace_guard,
-                        );
-                        return match rollback {
-                            Ok(()) => Err(error),
-                            Err(rollback_error) => Err(format!(
-                                "{error}; failed to restore the prior state: {rollback_error}"
-                            )),
-                        };
-                    }
-                    return Err(error);
-                }
-            };
+            let publication = pause_atomic_publication_phase(path, encoded, "after_evacuation")
+                .and_then(|()| step_guard())
+                .and_then(|()| {
+                    self.publish_open_file_no_replace_guarded(
+                        &temporary_path,
+                        &file,
+                        path,
+                        &mut step_guard,
+                    )
+                })
+                .map_err(|error| match evacuated_previous.as_ref() {
+                    Some(previous_file) => restore_previous(error, previous_file),
+                    None => error,
+                })?;
+            must_finish.set(true);
             exact_publication_committed = true;
             pause_atomic_publication_phase(path, encoded, "canonical_publish")?;
             self.verify_published_file(path, &file, publication)?;
@@ -155,14 +164,13 @@ impl StableDirectory {
                 ));
             }
             let post_publication = (|| {
-                namespace_guard()?;
                 pause_atomic_publication_phase(path, encoded, "directory_sync")?;
                 self.sync_directory()?;
                 if let Some(previous_file) = evacuated_previous.as_ref() {
                     self.remove_visible_file_if_matches_guarded(
                         &previous_path,
                         previous_file,
-                        namespace_guard,
+                        &mut step_guard,
                         || self.verify_publication_bytes(path, &file, encoded),
                     )?;
                 }
@@ -182,7 +190,7 @@ impl StableDirectory {
             }
         })();
         let temporary_cleanup = self
-            .cleanup_open_temporary_file_guarded(&temporary_path, &file, namespace_guard, || {
+            .cleanup_open_temporary_file_guarded(&temporary_path, &file, &mut step_guard, || {
                 if exact_publication_committed {
                     self.verify_publication_bytes(path, &file, encoded)
                 } else {
@@ -517,7 +525,12 @@ impl StableDirectory {
             }
             let observed = read_open_file_prefix(&temporary_file, expected_bytes.len() + 1)
                 .map_err(|error| error.to_string())?;
-            if observed != expected_bytes {
+            // An interrupted write leaves the beginning of the planned bytes,
+            // which was never published.
+            let interrupted_write = !target_exists
+                && observed.len() < expected_bytes.len()
+                && expected_bytes.starts_with(&observed);
+            if observed != expected_bytes && !interrupted_write {
                 return Err(format!(
                     "temporary atomic publication bytes are ambiguous and were preserved: {}",
                     temporary.display()
