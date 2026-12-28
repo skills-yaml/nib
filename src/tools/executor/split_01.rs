@@ -115,6 +115,7 @@ impl ToolExecutor {
             terminal_output_callback: None,
             cancellation: None,
             last_terminal_cwd: None,
+            last_worktree: None,
         }
     }
 
@@ -490,6 +491,7 @@ impl ToolExecutor {
         question_outcome_admitted: bool,
     ) -> ToolResult {
         self.last_terminal_cwd = None;
+        self.last_worktree = None;
         let start = Instant::now();
         let effective_session = session_id.or(call.session_id.as_deref());
         if let Some(session_id) = effective_session {
@@ -782,6 +784,8 @@ impl ToolExecutor {
                 )
             }
         };
+
+        self.last_worktree.clone_from(&worktree);
 
         let execution_root = worktree.as_deref().unwrap_or(&effective_root);
         let mut dispatch_arguments = call.arguments.clone();
@@ -1128,6 +1132,7 @@ impl ToolExecutor {
         }
         // After the hooks, which run terminal commands of their own.
         self.last_terminal_cwd = terminal_cwd;
+        self.last_worktree.clone_from(&worktree);
         result.duration_seconds = start.elapsed().as_secs_f64();
         self.sanitize_tool_result(&mut result);
         let record_succeeded = if let Err(error) = self.record(
@@ -1408,6 +1413,12 @@ impl ToolExecutor {
     pub(crate) fn redact_text(&self, text: &str) -> String {
         let redacted = redact_text_with_encoded_sensitive_values(text, self.redaction_secrets());
         crate::interactive::control_safe_text(&redacted, true)
+    }
+
+    /// Whether `text` contains a configured secret, in any spelling that is
+    /// redacted. Text that only looks like a secret does not count.
+    pub(crate) fn contains_configured_secret(&self, text: &str) -> bool {
+        contains_encoded_sensitive_value(text, self.redaction_secrets())
     }
 
     pub(crate) fn redact_value(&self, value: Value) -> Value {

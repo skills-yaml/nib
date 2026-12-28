@@ -846,4 +846,8 @@ pub struct ToolExecutor {
     /// call. The `cwd` of a tool result is redacted and can name a folder that
     /// does not exist, so checks use this path. Never save or show it.
     pub(crate) last_terminal_cwd: Option<PathBuf>,
+    /// The real folder behind the `worktree_path` of the last call's record,
+    /// or `None` when that call has none. The recorded path is redacted, so
+    /// plan checks use this one. Never show it.
+    pub(crate) last_worktree: Option<PathBuf>,
 }

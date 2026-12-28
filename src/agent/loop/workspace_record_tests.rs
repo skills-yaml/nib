@@ -44,8 +44,12 @@ impl Verified {
 /// A required whole-folder command (`task verify`) passes in a shared
 /// folder after the session recorded `records`.
 fn verified_in_place(records: impl FnOnce(&str) -> Vec<ToolCallRecord>) -> Verified {
+    verified_in_folder("shared", records)
+}
+
+fn verified_in_folder(name: &str, records: impl FnOnce(&str) -> Vec<ToolCallRecord>) -> Verified {
     let directory = tempfile::tempdir().unwrap();
-    let root = shared_folder(directory.path());
+    let root = named_folder(directory.path(), name);
     std::fs::write(root.join("a.txt"), "mine\n").unwrap();
     std::fs::write(root.join("b.txt"), "theirs\n").unwrap();
     let root_text = root.to_string_lossy().to_string();
@@ -95,13 +99,14 @@ fn verified_in_place(records: impl FnOnce(&str) -> Vec<ToolCallRecord>) -> Verif
         approval_granted: true,
         approval_source: None,
     };
+    let executor = ToolExecutor::new(root.clone(), crate::config::ExecutionConfig::default());
     finish_plan_verification(
         &store,
         &session.id,
         Some(&plan_id),
         &crate::session::normalize_plan_goal(GOAL),
         &obligation_id,
-        Some(&root_text),
+        &CheckedFolder::new(&executor, &root),
         &result,
     )
     .unwrap();
@@ -116,7 +121,11 @@ fn verified_in_place(records: impl FnOnce(&str) -> Vec<ToolCallRecord>) -> Verif
 }
 
 fn shared_folder(directory: &Path) -> PathBuf {
-    let root = directory.join("shared");
+    named_folder(directory, "shared")
+}
+
+fn named_folder(directory: &Path, name: &str) -> PathBuf {
+    let root = directory.join(name);
     std::fs::create_dir_all(&root).unwrap();
     root.canonicalize().unwrap()
 }
@@ -200,7 +209,13 @@ fn runs_record_their_workspace_other_sessions_and_changed_paths() {
     other.tick("other-session", std::time::Instant::now());
 
     let in_place = crate::session::SessionWorkspace::in_place("default");
-    let started = run_started_workspace(&root, store.sessions_dir(), &session.id, &in_place);
+    let started = run_started_workspace(
+        &root,
+        store.sessions_dir(),
+        &session.id,
+        &in_place,
+        Vec::new(),
+    );
     assert_eq!(started["workspace"], "in_place");
     assert_eq!(started["workspace_reason"], "default");
     assert_eq!(started["workspace_root"], json!(root.to_string_lossy()));
@@ -248,6 +263,7 @@ fn worktree_runs_record_no_in_place_details() {
         store.sessions_dir(),
         &session.id,
         &worktree,
+        Vec::new(),
     );
     assert_eq!(started["workspace"], "worktree");
     assert_eq!(started["workspace_reason"], "you ran /worktree");
@@ -311,4 +327,177 @@ fn records_without_change_details_keep_the_whole_folder() {
         ]
     });
     assert_eq!(verified.obligation().identity_scope, None);
+}
+
+/// Its path is redacted, like that of a real key.
+const SECRET_LIKE: &str = "task-manager";
+
+fn redacted(text: &str) -> String {
+    let shown = crate::tools::executor::redact_text(text);
+    assert_ne!(shown, text);
+    shown
+}
+
+#[test]
+fn a_check_in_a_secret_like_folder_goes_stale_when_its_file_changes() {
+    let verified = verified_in_folder(SECRET_LIKE, |root| vec![changed(root, &["a.txt"], true)]);
+    assert_eq!(
+        verified.obligation().identity_scope.map(|scope| scope.root),
+        Some(verified.root.to_string_lossy().to_string())
+    );
+    std::fs::write(verified.root.join("b.txt"), "theirs, edited\n").unwrap();
+    assert!(verified.revalidate().is_empty());
+
+    // Also from a store opened later, as after a resume.
+    let resumed = SessionStore::at_dir(verified.store.sessions_dir().to_path_buf());
+    std::fs::write(verified.root.join("a.txt"), "overwritten\n").unwrap();
+    let stale = revalidate_plan_verification_content(
+        &resumed,
+        &verified.session_id,
+        Some(&verified.plan_id),
+    )
+    .unwrap();
+    assert_eq!(stale, vec![verified.obligation_id.clone()]);
+    assert_eq!(
+        verified.obligation().status,
+        crate::session::VerificationStatus::Stale
+    );
+}
+
+/// Older versions saved the redacted folder.
+#[test]
+fn a_check_saved_with_a_redacted_folder_is_never_verified() {
+    for narrowed in [true, false] {
+        let verified =
+            verified_in_folder(SECRET_LIKE, |root| vec![changed(root, &["a.txt"], true)]);
+        let shown = redacted(&verified.root.to_string_lossy());
+        verified
+            .store
+            .update_session(&verified.session_id, |session| {
+                for record in &mut session.tool_calls {
+                    record
+                        .changed_paths
+                        .as_mut()
+                        .unwrap()
+                        .root
+                        .clone_from(&shown);
+                }
+                let plan = session.plan.as_mut().unwrap();
+                let check = &mut plan.steps[0].verification_obligations[0];
+                check.worktree_identity = Some(shown.clone());
+                if narrowed {
+                    check
+                        .identity_scope
+                        .as_mut()
+                        .unwrap()
+                        .root
+                        .clone_from(&shown);
+                } else {
+                    check.identity_scope = None;
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(verified.revalidate(), vec![verified.obligation_id.clone()]);
+        assert_eq!(
+            verified.obligation().status,
+            crate::session::VerificationStatus::Stale
+        );
+    }
+}
+
+#[test]
+fn changes_saved_with_a_redacted_folder_keep_the_whole_folder() {
+    let verified = verified_in_folder(SECRET_LIKE, |root| {
+        vec![changed(&redacted(root), &["a.txt"], true)]
+    });
+    assert_eq!(verified.obligation().identity_scope, None);
+    std::fs::write(verified.root.join("b.txt"), "theirs, edited\n").unwrap();
+    assert_eq!(verified.revalidate(), vec![verified.obligation_id.clone()]);
+}
+
+#[test]
+fn status_and_plan_text_never_show_the_checked_folder() {
+    let verified = verified_in_folder(SECRET_LIKE, |root| vec![changed(root, &["a.txt"], true)]);
+    let shows_no_folder = || {
+        let session = verified.store.load_result(&verified.session_id).unwrap();
+        let session = session.as_ref();
+        for text in [
+            crate::interactive::format_verification_status(session, &[]),
+            crate::interactive::format_current_plan(session, &[]),
+            format!(
+                "{:?}",
+                crate::interactive::plan_progress_from_plan(
+                    session.unwrap().plan.as_ref().unwrap(),
+                    &[]
+                )
+            ),
+        ] {
+            assert!(!text.contains(SECRET_LIKE), "{text}");
+        }
+        for event in &session.unwrap().events {
+            let text = event.details.to_string();
+            assert!(!text.contains(SECRET_LIKE), "{}: {text}", event.kind);
+        }
+    };
+    shows_no_folder();
+    // Also with the reason of a stale check.
+    std::fs::remove_dir_all(&verified.root).unwrap();
+    assert_eq!(verified.revalidate(), vec![verified.obligation_id.clone()]);
+    shows_no_folder();
+}
+
+#[test]
+fn a_checked_folder_must_match_the_recorded_call() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = named_folder(directory.path(), SECRET_LIKE);
+    let shown = redacted(&root.to_string_lossy());
+    let mut executor = ToolExecutor::new(root.clone(), crate::config::ExecutionConfig::default());
+
+    // A recorded folder, but no call that ran in one.
+    assert!(CheckedFolder::of_last_call(&executor, Some(&shown), &root).is_err());
+    executor.last_worktree = Some(named_folder(directory.path(), "other"));
+    assert!(CheckedFolder::of_last_call(&executor, Some(&shown), &root).is_err());
+    executor.last_worktree = Some(root.clone());
+    assert!(CheckedFolder::of_last_call(&executor, Some(&shown), &root).is_ok());
+}
+
+#[test]
+fn maintenance_errors_never_save_a_configured_secret() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = SessionStore::new(directory.path());
+    let session = store.create_session_with_id("maintenance");
+    let executor = ToolExecutor::new(
+        directory.path().to_path_buf(),
+        crate::config::ExecutionConfig::default(),
+    )
+    .with_sensitive_values(["fixture-key".to_string()]);
+    let error = "failed to load /state/app-fixture-key/sessions/a.json: invalid".to_string();
+    let report = crate::daemons::curator::CuratorReport {
+        errors: vec![error.clone()],
+        ..Default::default()
+    };
+    let mut config = crate::config::NibConfig::default();
+    config.execution.boundaries.allow_write = vec!["/work/app-fixture-key/out".to_string()];
+    for (report, error) in [(None, Some(error.as_str())), (Some(&report), None)] {
+        record_curator_tool_call(
+            &executor,
+            &store,
+            &session.id,
+            "default",
+            &config,
+            report,
+            error,
+            0.0,
+        )
+        .unwrap();
+    }
+    let session = store.load_result(&session.id).unwrap().unwrap();
+    assert_eq!(session.tool_calls.len(), 2);
+    for record in &session.tool_calls {
+        let saved = serde_json::to_string(record).unwrap();
+        assert!(!saved.contains("fixture-key"), "{saved}");
+        assert!(saved.contains("a.json: invalid"), "{saved}");
+        assert!(saved.contains("[REDACTED]/out"), "{saved}");
+    }
 }

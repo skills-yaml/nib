@@ -180,6 +180,10 @@ pub(crate) async fn run_agent_loop_with_runtime_and_recovery(
     let workspace_root = runtime.profile.root_path().to_path_buf();
     let configured_workspace = runtime.nib_cfg.execution.workspace.clone();
     let required_worktree = cfg.required_worktree.clone();
+    let mut sensitive_values = runtime.nib_cfg.public_session_sensitive_values();
+    sensitive_values.extend(crate::tools::executor::sensitive_environment_values(
+        runtime.profile.custom_env(),
+    ));
     // T081 clears interrupted plans only for interactive chat requests, the
     // only route the planning gate guards. Compaction never changes plans;
     // subagents, background tasks and CLI runs keep failed plans for review.
@@ -209,8 +213,13 @@ pub(crate) async fn run_agent_loop_with_runtime_and_recovery(
                 }
                 _ => decided.clone(),
             };
-            let mut run_started =
-                run_started_workspace(&workspace_root, &sessions_dir, session_id, &run_workspace);
+            let mut run_started = run_started_workspace(
+                &workspace_root,
+                &sessions_dir,
+                session_id,
+                &run_workspace,
+                sensitive_values,
+            );
             run_started["run_id"] = json!(run_id.clone());
             append_session_event(session, "run_started", run_started);
             // A forced worktree (scheduled work) is not recorded, except that

@@ -257,8 +257,10 @@ match state {
                         instruction_resolver = match InstructionResolver::new(&instruction_root) {
                             Ok(resolver) => resolver,
                             Err(error) => {
-                                let error = format!(
-                                    "required project instructions are unavailable in the managed session worktree: {error}"
+                                let error = InstructionContextError::new(
+                                    &executor,
+                                    "required project instructions are unavailable in the managed session worktree",
+                                    &error,
                                 );
                                 persist_instruction_context_block(
                                     &store,
@@ -269,7 +271,7 @@ match state {
                                     &error,
                                 )?;
                                 instruction_context_detail =
-                                    Some(instruction_context_user_message(&error));
+                                    Some(error.user_message());
                                 tool_calls.clear();
                                 response_content = None;
                                 reconciliation_reason =
@@ -326,8 +328,10 @@ match state {
                 let resolved = match scoped_resolution {
                     Ok(resolved) => resolved,
                     Err(error) => {
-                        let error = format!(
-                            "required project instructions are unavailable for the proposed tool scope: {error}"
+                        let error = InstructionContextError::new(
+                            &executor,
+                            "required project instructions are unavailable for the proposed tool scope",
+                            &error,
                         );
                         persist_instruction_context_block(
                             &store,
@@ -337,7 +341,7 @@ match state {
                             "tool_scope",
                             &error,
                         )?;
-                        instruction_context_detail = Some(instruction_context_user_message(&error));
+                        instruction_context_detail = Some(error.user_message());
                         if provider_continuation.take().is_some() {
                             record_provider_continuation_lifecycle(
                                 &store,
@@ -353,7 +357,7 @@ match state {
                                     "invocation_id": call.invocation_id,
                                     "tool": call.name,
                                     "success": false,
-                                    "error": error,
+                                    "error": error.text(),
                                 })
                             })
                             .collect::<Vec<_>>();
@@ -456,7 +460,7 @@ match state {
                             json!({
                                 "identity": instruction_identity,
                                 "scope_count": proposed_scopes.len(),
-                                "instruction_root": instruction_root,
+                                "instruction_root": executor.redact_text(&instruction_root.to_string_lossy()),
                                 "execution_deferred": false,
                             }),
                         )
@@ -838,15 +842,12 @@ match state {
                         context_sections.skills = executor.skill_context(nib_cfg.llm.context_length);
                     }
                     tool_call_count += 1;
-                    let (mutated_content, mut worktree_identity) =
+                    let (mutated_content, recorded_folder) =
                         if result.success || verification_started {
                             audited_tool_evidence(&store, session_id, request.invocation_id)?
                         } else {
                             (false, None)
                         };
-                    if verification_started && worktree_identity.is_none() {
-                        worktree_identity = Some(project_root.to_string_lossy().into_owned());
-                    }
                     if mutated_content {
                         invalidate_plan_verification_after_mutation(
                             &store,
@@ -857,13 +858,18 @@ match state {
                         )?;
                     }
                     if verification_started {
+                        let folder = CheckedFolder::of_last_call(
+                            &executor,
+                            recorded_folder.as_deref(),
+                            &project_root,
+                        )?;
                         finish_plan_verification(
                             &store,
                             session_id,
                             active_plan_id.as_deref(),
                             &normalized_goal,
                             verification_id.expect("started verification has an id"),
-                            worktree_identity.as_deref(),
+                            &folder,
                             &result,
                         )?;
                     }
@@ -997,7 +1003,7 @@ match state {
                                 json!({
                                     "task_id": task.id,
                                     "tool_name": task.tool_name,
-                                    "error": error,
+                                    "error": executor.redact_text(&error),
                                 }),
                             )
                             .map_err(|error| error.to_string())?;
@@ -1570,9 +1576,7 @@ match state {
                         {
                             let message = if other == "instruction_context_missing" {
                                 instruction_context_detail.clone().unwrap_or_else(|| {
-                                    instruction_context_user_message(
-                                        "required project instructions are unavailable",
-                                    )
+                                    InstructionContextError::unspecified().user_message()
                                 })
                             } else if other == "report_scope_conflict" {
                                 "The report requested a tool whose effects are not proven read-only. Clarify the permitted scope before continuing; that tool was not executed.".to_string()
@@ -1599,9 +1603,7 @@ match state {
                 if outcome == "instruction_context_missing" {
                     reconciliation_details["reason"] =
                         json!(instruction_context_detail.clone().unwrap_or_else(|| {
-                            instruction_context_user_message(
-                                "required project instructions are unavailable",
-                            )
+                            InstructionContextError::unspecified().user_message()
                         }));
                 }
                 store

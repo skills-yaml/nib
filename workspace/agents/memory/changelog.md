@@ -1138,3 +1138,16 @@ Content:
 
 Recorded in `decisions.md` that checks use the real folder of a command, not the redacted
 one in its result. T104 is in `development`.
+
+## 2026-12-28 - T105: a check saves the real folder unless it holds a configured secret
+
+- Type: decision
+- Source: T105
+- Confidence: high
+- Review: independent review of plan verification before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` when the real folder of a plan check is saved. T105 is in
+`development`.
