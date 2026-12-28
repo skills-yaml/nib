@@ -2,7 +2,7 @@
 
 State: development
 Primary Feature: documentation
-Status Rationale: Active documentation work on 2026-12-28; the guide and the notice were tried on Linux with 0.3.1 and 0.8.3 and approved after two corrections; a section about blocked subagents was added, tried and approved; a second one about interrupted starts was added and tried, and its review is pending; planned for the same patch as T112, T114 and T115, which is not reserved yet; integration remains pending.
+Status Rationale: Active documentation work on 2026-12-28; the guide and the notice were tried on Linux with 0.3.1 and 0.8.3 and approved after two corrections; a section about blocked subagents was added, tried and approved; a second one about interrupted starts was added, tried and approved; planned for the same patch as T112, T114 and T115, which is not reserved yet; integration remains pending.
 
 ## Problem and Outcome
 
@@ -128,8 +128,13 @@ committed was added to the worktree.
 - **Not tried for blocked subagents:** macOS and Windows; several blocked starts at once; a move to
   another disk; the message without a path after a restart ("managed worktree intent has a persisted
   directory quarantine"), which is known only from reading.
-- **Not tried for interrupted starts:** macOS and Windows; more than one file in `.preparations`; moving
-  the file back.
+- **Several interrupted starts at once:** in 1 of 25 tries, two copies of nib in the same project were
+  stopped so that two files remained, one from a kill and one from a pause. The message named no id,
+  and the guide then says to move nothing. A list that names a second id after the first file was moved
+  did not occur: 55 further tries with two pauses left one file each. The guide therefore does not
+  describe this case.
+- **Not tried for interrupted starts:** macOS and Windows; a repair with more than one file in
+  `.preparations`; moving the file back.
 - **From reading:** Grok, OpenRouter and Meta accept `api`, and a missing `api` means
   `chat_completions`.
 - **Later versions:** the steps were tried with 0.8.3. A change of the state move or of the
@@ -167,4 +172,6 @@ Rationale: The guide holds the steps, and T113 and T116 hold the open problems. 
   approved it at `7aa7bf9`.
 - **2026-12-28:** Step 1 now says to repeat it once if the error still names no path. The section about
   interrupted starts was added after the trial for AC-10. Their review is pending.
+- **2026-12-28:** The review approved both at `e571bc3`. Two interrupted starts at once were then tried; the
+  result is in the trial above, and the guide was not changed.
 - **Open:** `task versions:check` refuses a development spec whose version is not reserved.
