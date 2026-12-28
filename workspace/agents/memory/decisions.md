@@ -1102,3 +1102,18 @@ readers of the scope folder open every lease they find. Code that already holds 
 must not call the release functions. Once a scope is saved as complete, no cleanup error
 may discard the finished output; a lease that is left is removed when the scope is retired,
 only if nobody holds its file lock and it belongs to the same run.
+
+## 2026-12-28 - T104: redacted output is for saving and showing only
+
+- Type: decision
+- Source: T104
+- Confidence: high
+- Review: independent review of the merge check before delivery
+- Supersedes: none
+
+Content:
+
+The `cwd` in a tool result is redacted: it can name a folder that does not exist, and two
+different folders can look the same. A check that needs the real folder takes it from
+`ToolExecutor::last_terminal_cwd`, which belongs to the latest call only and is never saved
+or shown. Without a real folder, the merge of a subagent's work is refused.

@@ -52,6 +52,18 @@ and the check of where the verification ran stays as strict as before.
 | AC-6 | A merge test that fails prints the merge error. | Test changes and independent review. |
 | AC-7 | The full gates pass, including Windows before main delivery. | `task verify` and hosted CI. |
 
+## Test Evidence
+
+Recorded 2026-12-28 on Linux, before review:
+
+- Without the fix, the merge tests for `flask` and `task-manager` failed with "verification
+  terminal cwd is unavailable"; the same steps passed in a folder named `flaxx`. With the
+  fix they pass.
+- For AC-3 and AC-5 the old behavior was put back for a failing run; the tests pass with
+  the fix.
+- The test that failed in CI passed 200 of 200 repeats on an idle machine and 100 of 100
+  under processor and disk load. This does not rule out another cause of the CI failure.
+
 ## Affected Areas
 
 `src/tools/executor/`, `src/tools/delegation/`, their tests, and `tests/delegation.rs`.
@@ -88,5 +100,7 @@ and the check of where the verification ran stays as strict as before.
 
 ## Memory Impact
 
-Status: pending
-Rationale: Record the rule on redacted output in decisions.md and changelog.md before done.
+Status: updated
+Rationale: The rule that checks use the real folder, not the redacted one, is recorded in
+[workspace/agents/memory/decisions.md](../../../agents/memory/decisions.md) and
+[workspace/agents/memory/changelog.md](../../../agents/memory/changelog.md).

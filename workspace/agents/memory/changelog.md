@@ -1125,3 +1125,16 @@ Content:
 
 Recorded in `decisions.md` how cleanup leases are removed and that a finished output is
 kept when its lease cannot be removed in time. T103 is in `development`.
+
+## 2026-12-28 - T104: redacted output is for saving and showing only
+
+- Type: decision
+- Source: T104
+- Confidence: high
+- Review: independent review of the merge check before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` that checks use the real folder of a command, not the redacted
+one in its result. T104 is in `development`.
