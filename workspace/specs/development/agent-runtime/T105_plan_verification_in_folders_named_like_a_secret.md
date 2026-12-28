@@ -160,8 +160,6 @@ Rationale: The rule for saving a real folder path is recorded in
   reproduced, so both stay in scope. Patch 0.8.4 reserved and applied once.
 - **2026-12-28:** Security review of `bef7276` requested one change: errors about project
   instructions saved the project path. AC-5 now says what it covers, and T108 was created for
-  the errors of timers.
-- **2026-12-28:** The security review of `bef7276` requested one change. The revision
-  `ec0b24c` was approved.
+  the errors of timers. The revision `ec0b24c` was approved.
 - **2026-12-28:** The combined review of T105 and T106 at `c1b18de` requested one change. For
   T105 it adds the redaction of errors that end a tool call before the tool runs.
