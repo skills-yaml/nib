@@ -201,7 +201,8 @@ starting subagents fails in this project. These messages belong to it:
 These steps were tried on Linux with 0.8.3, not on macOS or Windows.
 
 1. Close every nib that runs in this project, start nib again and list the subagents. If the
-   list works, nothing more is needed. Otherwise note the path in the error.
+   list works, nothing more is needed. Otherwise note the path in the error. If the error
+   still names no path, do this step once more.
 2. Close every nib in this project again.
 3. Open the folder that contains the path from the error. It is either a
    `worktrees/subagents` folder in nib's state folder or `.git/worktrees` in your project.
@@ -227,6 +228,32 @@ printf 'nib-cleanup-quarantine-v1\0%s' 'NAME' | sha256sum
 
 If the error is a different one, or you cannot tell which folder is the right one, move
 nothing. Do not delete nib's own files to repair this.
+
+#### If subagents fail after an interrupted start
+
+This can also happen without an upgrade. When nib is killed at the end of a subagent's start,
+or stands still there for more than 5 seconds, for example because the computer was suspended,
+listing and starting subagents can fail in this project from then on. These messages belong
+to it:
+
+- "subagent record does not exactly match preparation intent", followed by the subagent's id
+- "terminal subagent handoff has no exact persisted process authority"
+
+These steps were tried on Linux with 0.8.3, not on macOS or Windows.
+
+1. Close every nib that runs in this project, start nib again and list the subagents. Go on
+   only if one of these two messages appears again.
+2. Close every nib in this project again.
+3. Open `~/.nib/projects/<project-key>/subagents/.preparations/`. It is hidden; `ls -A` shows
+   it. It usually holds one file, `<id>.json`. If the message names an id, take the file with
+   that id. If it names none and there are several files, move nothing.
+4. Move this file to a place outside nib's state folder. Do not change it, and do not move it
+   back.
+5. Start nib and list the subagents.
+
+The interrupted subagent stays in the list, usually as `failed`. nib keeps its record, its
+worktree and its branch, so check them for work you need. When the list works, you can delete
+the moved file.
 
 ## Project Setup
 

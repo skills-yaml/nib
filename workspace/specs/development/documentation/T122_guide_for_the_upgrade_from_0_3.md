@@ -2,7 +2,7 @@
 
 State: development
 Primary Feature: documentation
-Status Rationale: Active documentation work on 2026-12-28; the guide and the notice were tried on Linux with 0.3.1 and 0.8.3 and approved after two corrections; a section about blocked subagents was added and tried, and its review is pending; planned for the same patch as T112, T114 and T115, which is not reserved yet; integration remains pending.
+Status Rationale: Active documentation work on 2026-12-28; the guide and the notice were tried on Linux with 0.3.1 and 0.8.3 and approved after two corrections; a section about blocked subagents was added, tried and approved; a second one about interrupted starts was added and tried, and its review is pending; planned for the same patch as T112, T114 and T115, which is not reserved yet; integration remains pending.
 
 ## Problem and Outcome
 
@@ -24,6 +24,8 @@ losing the text of timers, private settings or a teammate's file.
   upgrade, but it is a manual repair like the section before it, so it is delivered here.
   [T123](../../backlog/tools-sandbox/T123_recover_state_left_by_an_interrupted_operation.md) records
   what nib itself should do.
+- The section "If subagents fail after an interrupted start", for the block that
+  [T125](../../backlog/tools-sandbox/T125_interrupted_start_blocks_subagents.md) records.
 - A short notice for users that points to the guide. It is kept outside the repository; the
   owner of the project decides whether and where to publish it.
 
@@ -51,6 +53,7 @@ folders and made-up keys.
 | AC-7 | The guide and the notice name the tested versions and systems. | Reading. |
 | AC-8 | An independent reviewer can follow the guide literally. | Review; see the events below. |
 | AC-9 | After the steps for "requiring exact physical recovery", subagents can be listed and started again, whether nib was killed or stayed open during the failed start, and whichever message comes first. | Tried with the published 0.8.3; see the table below. |
+| AC-10 | After the steps for an interrupted start, subagents can be listed and started again, and the interrupted subagent keeps its record, worktree and branch. | Tried with the published 0.8.3; see the second table below. |
 
 ### Trial for AC-9
 
@@ -75,6 +78,29 @@ start failed after its worktree was created.
 - After each repair a new subagent started, and no renamed folder or preparation file remained.
 - In one more run the folder was moved while nib was open, and that worked too; the guide still says
   to close nib. The command for the 64 characters gave the right name each time.
+
+### Trial for AC-10
+
+On Linux on 2026-12-28, in the same way. Another process stopped nib after the preparation had reached
+the phase `HandoffProven` and before the handoff was committed in the record. A file that was not
+committed was added to the worktree.
+
+| What happened to nib | Message | Result after the file was moved |
+| --- | --- | --- |
+| Killed, 2 runs | "terminal subagent handoff has no exact persisted process authority" | works in both |
+| Paused for 6 seconds, then continued, 2 runs | "subagent record does not exactly match preparation intent", also while nib was still open | works in both |
+
+- **After the repair** the interrupted subagent was listed as `failed`, and its record, worktree, added
+  file and branch were kept. In 2 of these runs a new subagent was followed to its end and completed;
+  in the other 2 it was started.
+- **A subagent that had run:** the block did not occur by itself in 6 pauses after the launch. Its
+  state was therefore made by hand from two real runs: the fields that nib drops were removed from the
+  record. The same message appeared. After the repair, a completed subagent kept its status and answer,
+  and both kept their worktree, the added file and the branch.
+- **0.8.3 only:** in the 6 pauses after the launch, 0.8.3 deleted the subagent at the next list without
+  a message. That is the loss T124 corrects, and no repair by hand can prevent it.
+- When nib was stopped a little earlier, before `HandoffProven`, it recovered by itself (one kill, one
+  pause).
 
 ## Affected Areas
 
@@ -102,6 +128,8 @@ start failed after its worktree was created.
 - **Not tried for blocked subagents:** macOS and Windows; several blocked starts at once; a move to
   another disk; the message without a path after a restart ("managed worktree intent has a persisted
   directory quarantine"), which is known only from reading.
+- **Not tried for interrupted starts:** macOS and Windows; more than one file in `.preparations`; moving
+  the file back.
 - **From reading:** Grok, OpenRouter and Meta accept `api`, and a missing `api` means
   `chat_completions`.
 - **Later versions:** the steps were tried with 0.8.3. A change of the state move or of the
@@ -135,6 +163,8 @@ Rationale: The guide holds the steps, and T113 and T116 hold the open problems. 
   independent review is pending.
 - **2026-12-28:** The review rejected that section: when nib stays open after the failed start, its
   errors name no path, and the steps led nowhere. The section was rewritten. A literal trial then
-  showed one more error after the move, so step 5 now says to list once more. The next review is
-  pending.
+  showed one more error after the move, so step 5 now says to list once more. The next review
+  approved it at `7aa7bf9`.
+- **2026-12-28:** Step 1 now says to repeat it once if the error still names no path. The section about
+  interrupted starts was added after the trial for AC-10. Their review is pending.
 - **Open:** `task versions:check` refuses a development spec whose version is not reserved.

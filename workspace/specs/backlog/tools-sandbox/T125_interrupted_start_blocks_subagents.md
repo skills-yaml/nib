@@ -15,8 +15,7 @@ started, and the block deletes nothing.
 **Reproduced** on Linux on 2026-12-28 in the review of
 [T124](../../development/tools-sandbox/T124_keep_the_work_of_an_ended_subagent.md), with real
 processes and debug builds. A tracer stopped or killed nib at chosen file operations. The result was
-the same with and without T124. From reading, the code involved has not changed since 0.8.3; 0.8.3
-itself was not run.
+the same with and without T124. Both triggers were later reproduced with the published 0.8.3.
 
 | Trigger | Result | Message |
 | --- | --- | --- |
@@ -35,7 +34,9 @@ itself was not run.
 
 **Repair by hand, tried on Linux for both triggers:** close nib and move
 `subagents/.preparations/<id>.json` in nib's state folder of the project to another place. List and
-start then work. The messages do not name this file.
+start then work. The message for the pause names the id; the one for the kill names nothing. The user
+guide describes the steps; see
+[T122](../../development/documentation/T122_guide_for_the_upgrade_from_0_3.md).
 
 **Cause:**
 
@@ -115,7 +116,7 @@ part of this scope and needs a decision first.
 
 - **Deleting too much:** resolving the block lets nib delete worktrees that it refuses today. Without
   a proof that the subagent never started, it must keep them.
-- **Not tried:** macOS, Windows, optimized builds and 0.8.3.
+- **Not tried:** macOS and Windows.
 - **Rollback:** revert the change; no saved format changes are planned.
 
 ## Version Impact
@@ -133,3 +134,5 @@ Rationale: This proposal records no durable decision. Reset to pending when deve
 
 - **2026-12-28:** Created in backlog from the independent review of T124. No code change or version
   reservation.
+- **2026-12-28:** Both blocks and the repair were tried on Linux with the published 0.8.3, and the repair
+  was added to the user guide with T122.
