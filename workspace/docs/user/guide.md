@@ -147,7 +147,9 @@ When this version loads a project that still has them, nib moves the state to
   the host, during the upgrade: they may not see each other's processes;
 - project memory from before profiles is copied into the default profile the first time
   you open the project itself. nib never combines it with memory the profile already
-  has. If no profile took it, `nib doctor` names the file and the steps to use it;
+  has. If no profile took it, `nib doctor` names the file and the steps to use it,
+  unless the folder was another project's default profile root and that project's own
+  older memory was copied into the profile;
 - versions 0.6.0 to 0.8.1 could leave background tasks, timers, managed skills or
   profile memory in `.nib/profiles/<id>/` after an interrupted move. nib moves them
   now if the new copy holds nothing of yours, and keeps that copy in

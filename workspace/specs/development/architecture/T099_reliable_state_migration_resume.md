@@ -49,7 +49,7 @@ prevented, and affected projects are repaired when that is unambiguous.
 | AC-7 | The user guide describes this, and the full gates pass, including Windows before main delivery. | `task docs:check`, `task verify` and hosted CI. |
 | AC-8 | While another nib uses the old folder, or a new folder that has to be replaced, an unfinished move stops nib with the reason and changes nothing. Entries of processes that have ended do not block it, and `nib doctor` still reports. | Lease, process record and heartbeat tests; doctor command test. |
 | AC-9 | An unfinished move in one profile root does not change how another root is migrated. | Test with two profile roots. |
-| AC-10 | Project memory from before profiles reaches the default profile when the folder is first opened directly, even if it was moved earlier as another project's profile root. It never replaces memory the profile has and is not given to a later default profile. | Tests with a second profile root and with a changed default. |
+| AC-10 | Project memory from before profiles reaches the default profile when the folder is first opened directly, even if it was moved earlier as another project's profile root. It never replaces memory the profile has, and it is not given to a later default profile while the marker of an earlier one can be found. | Tests with a second profile root and with a changed default. |
 
 ## Affected Areas
 
@@ -110,8 +110,18 @@ Rationale: The resume order and the rules for which copy gives way are recorded 
 - **2026-12-27:** Windows run 52180712276, a diagnostic run with an edited workflow on the
   earlier version e02a61b, compiled the Windows-only code of that version, and its
   "affected tests" job passed. It is not gate evidence. Full CI of 1c57bef is run
-  52189051876; result: pending. AC-4, AC-5 and the Windows part of AC-7 stay open until a
-  full Windows run of the final candidate passes.
+  52189051876 (unmodified workflow). Linux Validate and macOS (2,159 tests) passed.
+  Windows: 1,772 passed, 1 failed,
+  `doctor_and_help_work_while_an_unfinished_state_move_stops_nib`. All 21 tests that
+  failed on Windows before pass there, and the Windows-only code of this task up to
+  1c57bef compiled and its library tests passed. The cause of the failure is in the test:
+  it expected the short, non-canonical form of the user home and forward slashes, while
+  nib's report was complete and correct. The test files after `doctor_cli` did not run on
+  Windows. AC-4, AC-5 and the Windows part of AC-7 stay open until a full Windows run of
+  the final candidate passes.
+- **2026-12-28:** The doctor tests now expect the canonical paths nib prints. With a
+  temporary directory written in a non-canonical form, both tests that compare these
+  paths failed on Linux before this change and pass with it.
 - **2026-12-27:** Independent data-integrity review requested changes. It reproduced two
   cases that left data unused: nib started on partly moved state while the move had to
   wait, and an unfinished move in one profile root skipped the older profile migration of
@@ -128,10 +138,22 @@ Rationale: The resume order and the rules for which copy gives way are recorded 
   this case, for a stop between the copy and its marker, and for the doctor report failed
   before the fix and pass with it. The tests that a later default profile gets no older
   memory and that a profile keeps its own memory passed before and after.
+- **2026-12-28:** A third independent data-integrity review reproduced one more case: a
+  plain file beside the profile folders stopped nib from starting. Every refusal added to
+  profile loading was then checked. The tests for the refusals that were wrong failed
+  before the fix and pass with it. The refusals that remain for files, folders and
+  permissions name the path and a step; tests do that step for the common ones and start
+  again. If a "state moved" marker cannot be written when nothing is left to move, nib
+  starts, and every later start tries again. The kill tests completed again at every step.
 - Known limits: two copies that both hold user content are not merged. An older nib process
   that starts between the check and the first rename can still use the old folder. A
   detached background worker or sleeping timer of an older nib is not detected. nib
   processes in containers with separate process IDs that share a project may not see each
   other's supervised commands. Older project memory of a folder that was the default
   profile root of another project is not copied; `nib doctor` names it, unless the other
-  project's own older memory was copied into that profile.
+  project's own older memory was copied into that profile. If the first default profile
+  used a configured `state_dir` that the configuration no longer names, its marker is not
+  found, and a new default profile gets a copy of the older memory. If nib cannot inspect a
+  profile folder, it starts without copying older memory, also later, and `nib doctor` does
+  not name that memory until the folder is readable. A broken or unsupported `state.toml`
+  still stops nib; the message names the file but no repair.
