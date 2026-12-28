@@ -1086,3 +1086,19 @@ Content:
 
 User-level lookups use `NibPaths::home_dir`: `HOME`, then `USERPROFILE`, ignoring
 empty values.
+
+## 2026-12-28 - T103: cleanup leases are removed under the store lock
+
+- Type: decision
+- Source: T103
+- Confidence: high
+- Review: independent review of locking and data integrity before delivery
+- Supersedes: none
+
+Content:
+
+A managed process's cleanup lease is removed only while the store lock is held, because
+readers of the scope folder open every lease they find. Code that already holds that lock
+must not call the release functions. Once a scope is saved as complete, no cleanup error
+may discard the finished output; a lease that is left is removed when the scope is retired,
+only if nobody holds its file lock and it belongs to the same run.

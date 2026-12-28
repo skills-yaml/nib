@@ -229,6 +229,57 @@ fn an_unreadable_process_record_names_a_manual_step_that_works() {
     assert_finishes(&project);
 }
 
+/// Removes the first file of `directory`, as a nib that just ended would.
+fn remove_first_file(directory: &Path) {
+    let files = fs::read_dir(directory).into_iter().flatten();
+    let first = files.filter_map(|entry| Some(entry.ok()?.path())).min();
+    if let Some(first) = first {
+        fs::remove_file(first).expect("remove a listed file");
+    }
+}
+
+#[test]
+fn a_file_that_disappears_during_the_check_is_not_named_as_a_file_to_move() {
+    let leases = ["a", "b", "c"].map(|name| format!("subagent-owner-leases/{name}.lease"));
+    let scopes = ["a", "b", "c"].map(|name| format!("process-scopes/{name}.cleanup.lease"));
+    for files in [leases, scopes] {
+        let _home = TestNibHome::isolated();
+        let project = LegacyProject::new();
+        for file in &files {
+            project.write(file, "");
+        }
+        record_unfinished_move(&project);
+        let folder = project.legacy().join(&files[0]);
+        let folder = folder.parent().expect("folder");
+
+        // A file disappears in the check and in its repeat.
+        liveness::AFTER_LISTING.set(Some(remove_first_file));
+        let error = load_profiles(&project.root).err();
+        liveness::AFTER_LISTING.set(None);
+        let error = error.expect("the unfinished move did not stop the start");
+        let expected = format!(
+            "files in {} changed while nib checked them, so another nib is probably running",
+            folder.display()
+        );
+        assert!(error.contains(&expected), "{error}");
+        assert!(!error.contains("move that file"), "{error}");
+        assert_eq!(record_status(&project), "moving");
+
+        // It disappears in the first check only.
+        liveness::AFTER_LISTING.set(Some(|directory: &Path| {
+            if fs::read_dir(directory).is_ok_and(|mut files| files.next().is_some()) {
+                liveness::AFTER_LISTING.set(None);
+                remove_first_file(directory);
+            }
+        }));
+        assert_finishes(&project);
+        assert!(
+            liveness::AFTER_LISTING.take().is_none(),
+            "no file was removed"
+        );
+    }
+}
+
 /// What a killed nib can leave behind, all at once, must not lock its project.
 #[test]
 fn leftovers_of_crashed_processes_do_not_stop_an_unfinished_move() {

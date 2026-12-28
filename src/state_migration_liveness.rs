@@ -18,51 +18,100 @@ const OWNER_LEASE_QUARANTINES: [&str; 2] = [
     ".nib-subagent-owner-create-visible-delete-",
 ];
 
+#[cfg(test)]
+thread_local! {
+    /// Runs after a folder is listed and before its files are opened.
+    pub(super) static AFTER_LISTING: std::cell::Cell<Option<fn(&Path)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// A listed file was gone when it was opened. That does not show that its
+/// process has ended: a running nib moves a record aside while it writes it.
+struct Disappeared;
+
+type Scan = Result<Option<String>, Disappeared>;
+
+/// Runs `scan` on the entries of `directory`, and once more if one disappears.
+fn scan_twice(directory: &Path, scan: impl Fn(Vec<PathBuf>) -> Scan) -> Option<String> {
+    for _ in 0..2 {
+        let paths = match directory_paths(directory) {
+            Ok(paths) => paths,
+            Err(reason) => return Some(reason),
+        };
+        #[cfg(test)]
+        if let Some(hook) = AFTER_LISTING.get() {
+            hook(directory);
+        }
+        if let Ok(found) = scan(paths) {
+            return found;
+        }
+    }
+    Some(format!(
+        "files in {} changed while nib checked them, so another nib is probably running",
+        directory.display()
+    ))
+}
+
+/// The first process that `check` finds.
+fn first_running(paths: &[PathBuf], check: impl Fn(&Path) -> Scan) -> Scan {
+    for path in paths {
+        let found = check(path)?;
+        if found.is_some() {
+            return Ok(found);
+        }
+    }
+    Ok(None)
+}
+
+fn open_listed(path: &Path) -> Result<io::Result<fs::File>, Disappeared> {
+    match open_no_follow(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(Disappeared),
+        opened => Ok(opened),
+    }
+}
+
 /// The nib process that still holds a subagent owner lease in `directory`.
 pub(super) fn running_owner(directory: &Path) -> Option<String> {
-    let paths = match directory_paths(directory) {
-        Ok(paths) => paths,
-        Err(reason) => return Some(reason),
-    };
-    paths.into_iter().find_map(|path| {
-        let name = path.file_name()?.to_string_lossy().into_owned();
-        let is_lease = name.ends_with(OWNER_LEASE_SUFFIX)
-            || name.ends_with(".quarantine")
-                && OWNER_LEASE_QUARANTINES
-                    .iter()
-                    .any(|prefix| name.starts_with(prefix));
-        if !is_lease {
-            return Some(unverifiable(&path, "unknown file"));
+    scan_twice(directory, |paths| first_running(&paths, owner_lease))
+}
+
+fn owner_lease(path: &Path) -> Scan {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let is_lease = name.ends_with(OWNER_LEASE_SUFFIX)
+        || name.ends_with(".quarantine")
+            && OWNER_LEASE_QUARANTINES
+                .iter()
+                .any(|prefix| name.starts_with(prefix));
+    if !is_lease {
+        return Ok(Some(unverifiable(path, "unknown file")));
+    }
+    Ok(match open_listed(path)?.map(|file| file.try_lock()) {
+        // The owner has ended.
+        Ok(Ok(())) => None,
+        Ok(Err(fs::TryLockError::WouldBlock)) => {
+            Some(format!("a running nib owns subagents ({})", path.display()))
         }
-        match open_no_follow(&path).map(|file| file.try_lock()) {
-            // The owner has ended.
-            Ok(Ok(())) => None,
-            Ok(Err(fs::TryLockError::WouldBlock)) => {
-                Some(format!("a running nib owns subagents ({})", path.display()))
-            }
-            Ok(Err(fs::TryLockError::Error(error))) | Err(error) => {
-                Some(unverifiable(&path, error))
-            }
-        }
+        Ok(Err(fs::TryLockError::Error(error))) | Err(error) => Some(unverifiable(path, error)),
     })
 }
 
 /// The managed process recorded in `directory` that still runs.
 pub(super) fn running_scope(directory: &Path) -> Option<String> {
-    let paths = match directory_paths(directory) {
-        Ok(paths) => paths,
-        Err(reason) => return Some(reason),
-    };
-    // The records name the process, so they are checked before the leases.
-    let (records, others): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|path| {
-        path.extension()
-            .is_some_and(|extension| extension == "json")
-            && !is_temporary(path)
-    });
-    records
-        .iter()
-        .find_map(|path| recorded_process(path))
-        .or_else(|| others.iter().find_map(|path| cleanup_lease(path)))
+    scan_twice(directory, |paths| {
+        // The records name the process, so they are checked before the leases.
+        let (records, others): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+                && !is_temporary(path)
+        });
+        match first_running(&records, recorded_process)? {
+            Some(running) => Ok(Some(running)),
+            None => first_running(&others, cleanup_lease),
+        }
+    })
 }
 
 /// A lock, or what an interrupted write or deletion of a record leaves. It
@@ -78,8 +127,8 @@ fn is_temporary(path: &Path) -> bool {
             || name.starts_with(".nib-process-"))
 }
 
-fn recorded_process(path: &Path) -> Option<String> {
-    let record = open_no_follow(path)
+fn recorded_process(path: &Path) -> Scan {
+    let record = open_listed(path)?
         .map_err(|error| error.to_string())
         .and_then(|file| {
             crate::sandbox::process::read_bounded_json::<ProcessScopeRecord>(&file, path)
@@ -88,11 +137,11 @@ fn recorded_process(path: &Path) -> Option<String> {
             crate::sandbox::process::validate_record(&record)?;
             Ok(record)
         });
-    match record {
+    Ok(match record {
         Ok(record) if record.status == ProcessScopeStatus::Complete => None,
         Ok(record) => running_process(&record, path),
         Err(error) => Some(unverifiable(path, error)),
-    }
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -123,21 +172,23 @@ fn running_process(_record: &ProcessScopeRecord, path: &Path) -> Option<String> 
     Some(unverifiable(path, "a command it records has not ended"))
 }
 
-fn cleanup_lease(path: &Path) -> Option<String> {
+fn cleanup_lease(path: &Path) -> Scan {
     if is_temporary(path) {
-        return None;
+        return Ok(None);
     }
     if !path.to_string_lossy().ends_with(CLEANUP_LEASE_SUFFIX) {
-        return Some(unverifiable(path, "unknown file"));
+        return Ok(Some(unverifiable(path, "unknown file")));
     }
-    match open_no_follow(path).map(|file| try_cleanup_lease_lock(&file)) {
-        Ok(Ok(())) => None,
-        Ok(Err(fs::TryLockError::WouldBlock)) => Some(format!(
-            "a running nib still ends a command ({})",
-            path.display()
-        )),
-        Ok(Err(fs::TryLockError::Error(error))) | Err(error) => Some(unverifiable(path, error)),
-    }
+    Ok(
+        match open_listed(path)?.map(|file| try_cleanup_lease_lock(&file)) {
+            Ok(Ok(())) => None,
+            Ok(Err(fs::TryLockError::WouldBlock)) => Some(format!(
+                "a running nib still ends a command ({})",
+                path.display()
+            )),
+            Ok(Err(fs::TryLockError::Error(error))) | Err(error) => Some(unverifiable(path, error)),
+        },
+    )
 }
 
 fn unverifiable(path: &Path, why: impl std::fmt::Display) -> String {

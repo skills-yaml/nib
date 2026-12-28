@@ -830,7 +830,8 @@ fn cleanup_lease_final_delete_preserves_quarantine_after_deadline_expiry() {
     let mut long_lived = store
         .rebind_long_lived_after_handoff()
         .expect("capability-identical long-lived store");
-    long_lived.operation_timeout = Duration::from_millis(100);
+    // Also covers taking the store lock.
+    long_lived.operation_timeout = Duration::from_secs(1);
     let lease = long_lived
         .acquire_cleanup_lease(&complete)
         .expect("long-lived cleanup lease");
@@ -865,7 +866,7 @@ fn cleanup_lease_final_delete_preserves_quarantine_after_deadline_expiry() {
         .expect("cleanup lease reached final quarantine");
     assert!(!lease_path.exists(), "cleanup lease source was quarantined");
     assert!(quarantine.is_file(), "cleanup lease quarantine is retained");
-    std::thread::sleep(Duration::from_millis(300));
+    std::thread::sleep(Duration::from_millis(1500));
     let quarantined = std::fs::read(&quarantine).expect("cleanup lease bytes");
     let scope_bytes = std::fs::read(
         long_lived
@@ -952,7 +953,8 @@ fn launch_abort_lease_delete_preserves_quarantine_and_retries_with_fresh_deadlin
     let mut long_lived = store
         .rebind_long_lived_after_handoff()
         .expect("capability-identical long-lived store");
-    long_lived.operation_timeout = Duration::from_millis(100);
+    // Also covers taking the store lock.
+    long_lived.operation_timeout = Duration::from_secs(1);
     let lease = long_lived
         .acquire_cleanup_lease(&complete)
         .expect("long-lived cleanup lease");
@@ -995,7 +997,7 @@ fn launch_abort_lease_delete_preserves_quarantine_and_retries_with_fresh_deadlin
             .expect("scope record path"),
     )
     .expect("complete scope bytes");
-    thread::sleep(Duration::from_millis(150));
+    thread::sleep(Duration::from_millis(1500));
     resume_tx.send(()).expect("resume expired lease deletion");
 
     let error = worker

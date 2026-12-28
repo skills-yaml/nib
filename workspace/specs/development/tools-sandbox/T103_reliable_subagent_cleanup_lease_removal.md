@@ -55,6 +55,20 @@ finished subagent keeps its result when its lease cannot be removed in time.
 | AC-7 | The check before an unfinished state move does not ask the user to move a file that no longer exists, and does not count a file that disappeared as an ended process. | Tests with one disappearing file and with one in each check. |
 | AC-8 | The full gates pass, including Windows before main delivery. | `task verify` and hosted CI. |
 
+## Test Evidence
+
+Recorded 2026-12-28 on Linux, before review:
+
+- The tests for AC-1, AC-2 (a scan during a removal), AC-5, AC-6 and AC-7 failed without the
+  fix and pass with it. For AC-6 and AC-7 the old behavior was put back for the failing run.
+- The busy-lock test for AC-2 passed before this task, up to the check of its output. It
+  failed when only the lock was added to the removal, which is why the finished output is
+  now kept when the lease cannot be removed.
+- In the real delegation flow, with the same temporary pause as under "Problem and
+  Outcome", both subagents kept their summaries.
+- In the two quarantine tests for AC-4 the limit now also covers taking the lock, so it is
+  longer; no assertion changed.
+
 ## Affected Areas
 
 `src/sandbox/process/` (scope store, cleanup lease, supervisor), the tests of
@@ -102,6 +116,7 @@ finished subagent keeps its result when its lease cannot be removed in time.
 
 ## Memory Impact
 
-Status: pending
-
-Rationale: The rule for removing a lease becomes durable once the fix is implemented and reviewed.
+Status: updated
+Rationale: The rules for removing a cleanup lease and for keeping a finished output are
+recorded in [workspace/agents/memory/decisions.md](../../../agents/memory/decisions.md) and
+[workspace/agents/memory/changelog.md](../../../agents/memory/changelog.md).

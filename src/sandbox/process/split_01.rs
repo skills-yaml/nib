@@ -302,12 +302,22 @@ where
         &running.cleanup_lease_id,
         outcome,
         child_reaped,
-    )?;
+    );
+    let completed = saved_completion(store, &running, completed)?;
     let proof = completed
         .cleanup_proof
         .clone()
         .ok_or("completed managed-process scope has no cleanup proof")?;
-    cleanup_lease.release_after_proof(&proof)?;
+    #[cfg(test)]
+    super::tests::lease_tests::before_finished_release();
+    // The output is final now, so a lease that stays must not discard it.
+    let cleanup_lease_error = cleanup_lease
+        .effective_operation_deadline()
+        .and_then(|deadline| {
+            let deadline = deadline.min(Instant::now() + FINISHED_LEASE_RELEASE_TIMEOUT);
+            cleanup_lease.release_after_proof_until(&proof, deadline, || Ok(()))
+        })
+        .err();
     let output = SupervisedOutput {
         exit_code: exit_status.code(),
         stdout,
@@ -315,6 +325,7 @@ where
         owner_lost,
         cancelled,
         cleanup_proof: proof,
+        cleanup_lease_error,
     };
     match protocol_error {
         Some(error) => Err(format!(
@@ -322,6 +333,26 @@ where
         )),
         None => Ok(output),
     }
+}
+
+/// A limit can expire after the completed scope was saved. The saved record
+/// decides, so a finished output is not discarded for a late error.
+pub(crate) fn saved_completion(
+    store: &ProcessScopeStore,
+    running: &ProcessScopeRecord,
+    result: Result<ProcessScopeRecord, String>,
+) -> Result<ProcessScopeRecord, String> {
+    result.or_else(|error| match store.load(&running.scope_id) {
+        Ok(saved)
+            if saved.status == ProcessScopeStatus::Complete
+                && saved.execution_generation == running.execution_generation
+                && saved.cleanup_lease_id == running.cleanup_lease_id
+                && saved.cleanup_proof.is_some() =>
+        {
+            Ok(saved)
+        }
+        _ => Err(error),
+    })
 }
 
 #[cfg(debug_assertions)]
@@ -1599,6 +1630,7 @@ pub(crate) struct CleanupLeaseRecord {
 }
 
 pub struct CleanupLease {
+    pub(crate) project_root: PathBuf,
     pub(crate) directory: crate::daemons::state::StableDirectory,
     pub(crate) path: PathBuf,
     pub(crate) file: Option<File>,
@@ -1655,7 +1687,7 @@ impl CleanupLease {
         mut self,
         proof: &CleanupProof,
         deadline: Instant,
-        mut before_namespace_step: impl FnMut() -> Result<(), String>,
+        before_namespace_step: impl FnMut() -> Result<(), String>,
     ) -> Result<(), String> {
         ensure_process_scope_deadline(Some(deadline))?;
         if proof.execution_generation != self.record.execution_generation
@@ -1682,15 +1714,7 @@ impl CleanupLease {
             .file
             .take()
             .ok_or("managed-process cleanup lease is already released")?;
-        self.directory.remove_file_if_matches_with_guard(
-            &self.path,
-            &file,
-            CLEANUP_LEASE_DELETE_PREFIX,
-            || {
-                before_namespace_step()?;
-                ensure_process_scope_deadline(Some(deadline))
-            },
-        )?;
+        self.remove_locked(&file, deadline, before_namespace_step)?;
         self.directory.verify_visible()?;
         ensure_process_scope_deadline(Some(deadline))
     }
@@ -1712,7 +1736,7 @@ impl CleanupLease {
         mut self,
         proof: &LaunchAbortProof,
         deadline: Instant,
-        mut before_namespace_step: impl FnMut() -> Result<(), String>,
+        before_namespace_step: impl FnMut() -> Result<(), String>,
     ) -> Result<(), String> {
         ensure_process_scope_deadline(Some(deadline))?;
         if proof.execution_generation != self.record.execution_generation
@@ -1740,17 +1764,43 @@ impl CleanupLease {
             .file
             .take()
             .ok_or("managed-process cleanup lease is already released")?;
-        self.directory.remove_file_if_matches_with_guard(
-            &self.path,
-            &file,
-            CLEANUP_LEASE_DELETE_PREFIX,
-            || {
-                before_namespace_step()?;
-                ensure_process_scope_deadline(Some(deadline))
-            },
-        )?;
+        self.remove_locked(&file, deadline, before_namespace_step)?;
         self.directory.verify_visible()?;
         ensure_process_scope_deadline(Some(deadline))
+    }
+
+    /// Removes the lease under the store lock, like every other change of the
+    /// scope folder: a reader that holds the lock never sees it disappear.
+    fn remove_locked(
+        &self,
+        file: &File,
+        deadline: Instant,
+        mut before_namespace_step: impl FnMut() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let store = ProcessScopeStore {
+            project_root: self.project_root.clone(),
+            directory: self.directory.path().to_path_buf(),
+            directory_capability: self.directory.try_clone()?,
+            records_binding: None,
+            lock_deadline: self.lock_deadline,
+            operation_timeout: self.operation_timeout,
+        };
+        // The lock reports an expired limit in its own words; the reason why the
+        // removal stopped comes first.
+        let mut removed = Ok(());
+        let locked = store.with_store_lock_until(deadline, |directory| {
+            removed = directory.remove_file_if_matches_with_guard(
+                &self.path,
+                file,
+                CLEANUP_LEASE_DELETE_PREFIX,
+                || {
+                    before_namespace_step()?;
+                    ensure_process_scope_deadline(Some(deadline))
+                },
+            );
+            removed.clone()
+        });
+        removed.and(locked)
     }
 
     pub(crate) fn effective_operation_deadline(&self) -> Result<Instant, String> {

@@ -516,6 +516,28 @@ async fn spawned_subagents_reach_durable_completed_and_failed_results_without_st
 }
 
 #[cfg(target_os = "linux")]
+#[tokio::test]
+async fn subagents_that_finish_together_keep_their_results() {
+    let root = git_repository();
+    let ids: Vec<String> = (0..4)
+        .map(|_| {
+            let started = spawn_subagent(
+                &json!({"prompt": "explore the project", "max_steps": 20}),
+                root.path(),
+            )
+            .expect("spawn");
+            started["subagent_id"].as_str().expect("id").to_string()
+        })
+        .collect();
+
+    for id in &ids {
+        let record = wait_for_terminal_record(root.path(), id).await;
+        assert_eq!(record.status, "completed", "{record:#?}");
+        assert_eq!(record.result.as_ref().unwrap()["outcome"], "completed");
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn assert_policy_denial_reconciled(record: &SubagentRecord, child: &nib::session::Session) {
     let result = record.result.as_ref().expect("failed child result");
     assert_eq!(result["outcome"], "tool_execution_failed");
