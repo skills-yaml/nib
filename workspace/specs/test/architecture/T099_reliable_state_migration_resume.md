@@ -1,7 +1,8 @@
 # T099: Reliable Resume of the Runtime State Move
 
-State: development
+State: test
 Primary Feature: architecture
+Status Rationale: Confirmed shared development merge 035377b6e99fddace235f33c3a7772ba23ff039a via PR #92 on 2026-12-28, pinned to head 1025011 with an identical tree, whose code was independently reviewed at 3cf6037; hosted Linux/macOS CI passed on that head, and CI run 52196160798 passed on Linux, macOS and Windows for the same code; patch 0.8.2 (nib-reliability-fixes) applied once; development publication of 0.8.2 verified at 035377b; one failed Linux test in CI run 52208986079 at 035377b is open for the delivery to main; main delivery remains pending.
 
 ## Problem and Outcome
 
@@ -53,11 +54,12 @@ prevented, and affected projects are repaired when that is unambiguous.
 
 ## Acceptance Evidence
 
-Recorded 2026-12-28 against `3cf6037bb048cdc21799e2db12a282a0111dc251`. "All platforms" means hosted CI run
-[52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) on Linux, macOS and Windows. Tests that create links or kill
-processes run on Linux and macOS only.
+Recorded 2026-12-28 against `3cf6037bb048cdc21799e2db12a282a0111dc251`. Unless an entry says otherwise, its
+tests passed on Linux, macOS and Windows in hosted CI run
+[52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798).
 
 - **AC-1: met.** The interruption tests load the profiles after a stop at each rename.
+  The tests that kill a real process run on Linux and macOS only.
 - **AC-2: met.** Tests use folders made by the real task store and by a real agent turn.
 - **AC-3: met.** The migration, layout report and `nib doctor` tests follow the printed steps.
 - **AC-4: met.** `held_stores_follow_a_migration_without_losing_or_duplicating_writes`
@@ -70,7 +72,8 @@ processes run on Linux and macOS only.
 - **AC-7: met for this revision.** The guide describes the behavior; `task docs:check`,
   `task verify` on Linux and the hosted run passed, including Windows. The revision
   delivered to `main` needs its own passing run.
-- **AC-8: met.** Lease, process record, heartbeat and doctor command tests.
+- **AC-8: met.** Lease, heartbeat and doctor command tests. The test with a record of
+  a live process runs on Linux only, where nib supervises commands.
 - **AC-9: met.** Test with two profile roots.
 - **AC-10: met.** Tests with a second profile root and with a changed default.
 
@@ -173,6 +176,18 @@ Rationale: The resume order and the rules for which copy gives way are recorded 
   on Linux, macOS and Windows with no failed test. It tested the merge of 3cf6037 into
   `main`, whose files are identical to 3cf6037. The 21 tests that failed on Windows before
   all pass there. `task verify` on 3cf6037 passed on Linux: 2,226 tests, no failures.
+- **2026-12-28:** PR [#92](https://github.com/skills-yaml/nib/pull/92) merged this task into `development` as
+  `035377b6e99fddace235f33c3a7772ba23ff039a`. Moved to `test`.
+- **2026-12-28:** Verified that public `development-latest/nib-release.json` binds `0.8.2` to
+  `035377b6e99fddace235f33c3a7772ba23ff039a` with all four native archives (Release Artifacts run
+  [52208980495](https://github.com/skills-yaml/nib/actions/runs/52208980495)). Marked `nib-reliability-fixes` `released`.
+- **2026-12-28:** CI at `035377b` after the merge: push run [52208980518](https://github.com/skills-yaml/nib/actions/runs/52208980518)
+  passed on Linux and macOS, with Windows skipped. Run [52208986079](https://github.com/skills-yaml/nib/actions/runs/52208986079) for pull
+  request [#85](https://github.com/skills-yaml/nib/pull/85) into `main` passed on Windows and macOS and failed on Linux.
+- **Open for the delivery to `main`:** in run 52208986079 the Linux test
+  `dropping_the_runtime_cannot_leave_a_spawned_record_running` (`tests/delegation.rs:388`)
+  failed, because a process cleanup lease file no longer existed when it was re-opened. The
+  same test passed in the other runs of this code. The cause is under investigation.
 - Known follow-ups from the review, not fixed: the message for a full disk does not name a
   step; the reason why a "state moved" marker could not be written is not shown to the
   user; `nib doctor` prints paths that start with `\\?\` on Windows.
@@ -189,3 +204,14 @@ Rationale: The resume order and the rules for which copy gives way are recorded 
   not name that memory until the folder is readable. A broken or unsupported `state.toml`
   still stops nib; the message names the file but no repair. After a failed marker write,
   older versions are not kept out until a later start succeeds.
+
+## Integration Evidence
+
+Revision: 035377b6e99fddace235f33c3a7772ba23ff039a
+Outcome: passed
+
+PR [#92](https://github.com/skills-yaml/nib/pull/92) merged into shared `development` on 2026-12-28T02:22:18Z, pinned to
+head `1025011f7792e761edc3a9781247b6ebbc9497af`. The merged tree is identical to that head. Pull request run [52203351530](https://github.com/skills-yaml/nib/actions/runs/52203351530) passed on
+Linux and macOS; `Windows Tests` does not run for pull requests into `development`. It
+passed in run [52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) of `3cf6037`, whose code and tests are identical; only spec files
+changed after it. No second version bump was applied. Main delivery and publication are separate.

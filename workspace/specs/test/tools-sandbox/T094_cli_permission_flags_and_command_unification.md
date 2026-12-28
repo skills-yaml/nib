@@ -2,7 +2,7 @@
 
 State: test
 Primary Feature: tools-sandbox
-Status Rationale: Confirmed shared development merge 6ecc8bb459d6f1cc0997a82a9b2f178b790a24c6 via PR #83 on 2026-12-17 after independent Claude Opus reviews, full host task verify and task smoke:interactive, and hosted Linux/macOS CI; applied minor 0.8.0 (nib-cli-permissions); development publication of 0.8.0 verified at a7157c7; acceptance evidence recorded 2026-12-27; AC-2 and AC-5 completed by T098, integrated at 5b363af; Windows verification and main delivery remain pending.
+Status Rationale: Confirmed shared development merge 6ecc8bb459d6f1cc0997a82a9b2f178b790a24c6 via PR #83 on 2026-12-17 after independent Claude Opus reviews, full host task verify and task smoke:interactive, and hosted Linux/macOS CI; applied minor 0.8.0 (nib-cli-permissions); development publication of 0.8.0 verified at a7157c7; acceptance evidence recorded 2026-12-27; AC-2 and AC-5 completed by T098, integrated at 5b363af; Windows evidence recorded 2026-12-28 from CI run 52196160798 of 3cf6037, which contains this change; main delivery remains pending.
 
 ## Problem and Outcome
 
@@ -73,7 +73,7 @@ Status Rationale: Confirmed shared development merge 6ecc8bb459d6f1cc0997a82a9b2
 
 ## Acceptance Evidence
 
-Recorded 2026-12-27 against `a7157c76fa20f8c29b2ac9fca759164941cdfb62`. Line numbers refer to that revision. Verdicts cover Linux and macOS only.
+Recorded 2026-12-27 against `a7157c76fa20f8c29b2ac9fca759164941cdfb62`. Line numbers refer to that revision. Verdicts below cover Linux and macOS at that revision; "Windows evidence" covers Windows.
 
 - **AC-1: met on Linux/macOS.** `PermissionArgs` (`src/main.rs:23`) defines the three flags and the `--dangerously-skip-permissions` / `--permission-mode` conflict. It is flattened into `ChatArgs` (`src/chat/split_00.rs:8`), `TuiArgs` (`src/main.rs:452`) and `RunArgs` (`src/run.rs:142`). Tests: `permission_flags_share_canonical_values_and_defaults` (`src/main.rs:213`) and `permission_flags_reject_invalid_values_aliases_and_conflicts` (`src/main.rs:241`).
 - **AC-2: met on Linux/macOS, together with [T098](../../test/tools-sandbox/T098_session_change_posture_visibility.md).** T094 alone met it only in part: plain mode showed no posture or warning after changing session, and `full-access` had a label but no warning line. The first version of this record wrongly said met. T098 corrected both at `5b363af`; its evidence is in that spec. The references below cover startup and the TUI footer. `resolve_startup_session` (`src/tui/mod.rs:89`) checks and saves the startup posture for plain mode (`src/chat/split_00.rs:597`) and the TUI (`src/tui/mod.rs:217`). `footer_line` (`src/tui/chrome.rs:707`) and `apply_permission_warning` (`src/tui/state.rs:99`) show the TUI warnings. Plain-mode tests in `tests/interactive_cli.rs`: defaults (`:63`), applied and preserved posture with warnings (`:85`), and refusal of untrusted full access before a session is created (`:153`). TUI tests: `src/tui/mod.rs:323` and `:351`, and `src/tui/tests/render.rs:1054` and `:1070`.
@@ -83,6 +83,13 @@ Recorded 2026-12-27 against `a7157c76fa20f8c29b2ac9fca759164941cdfb62`. Line num
 - **AC-6: met on Linux/macOS.** `README.md` and `workspace/docs/user/guide.md` cover the flags and commands. `/help` is built by `interactive_help()` (`src/interactive/split_00.rs:669`) from the command list, and `src/context/help.rs` supplies the plain-language help. Tests: CLI help (`src/main.rs:287`) and in-app help and completions (`src/interactive/test_part_0.rs:1075`).
 - **AC-7: met on Linux/macOS.** Hosted CI `Validate` (Linux) and `macOS Tests` passed in runs [50058588424](https://github.com/skills-yaml/nib/actions/runs/50058588424) (`98db1f2`), [50066439169](https://github.com/skills-yaml/nib/actions/runs/50066439169) (`6ecc8bb`) and [50066620145](https://github.com/skills-yaml/nib/actions/runs/50066620145) (`a7157c7`). `Windows Tests` was skipped in all three.
 
+Windows evidence, recorded 2026-12-28: full CI run [52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) of `3cf6037` (unmodified workflow), which contains T094 and T098, passed on Windows.
+
+- **AC-1, AC-2, AC-4 and AC-5: met on Windows.** Every test named for them above, and the tests of T098 that complete AC-2 and AC-5, ran and passed there.
+- **AC-3: met on Windows.** The tests named above passed there, including the deny rules under `--dangerously-skip-permissions`, except `one_shot_without_input_denies_prompts_instead_of_waiting`, which runs only on Unix. That case is not part of the criterion and has no Windows evidence.
+- **AC-6: met on Windows.** The help and completion tests passed there; the documents are the same on every platform.
+- **AC-7: met for that revision.** The Windows job passed the checks, the full tests and the native interactive smoke. `task verify` and `task smoke:interactive` ran on Linux. The revision delivered to `main` needs its own passing run.
+
 Limits of this evidence:
 
 - No pseudo-terminal test launches the TUI with the new flags. TUI coverage uses in-process state and rendering tests.
@@ -90,7 +97,7 @@ Limits of this evidence:
 - CLI and in-app help are checked by assertions, not snapshots.
 - The local `task verify` and `task smoke:interactive` results and the model reviews are recorded only in the PR #83 body and this spec. GitHub shows no review on PR #83.
 - No end-to-end test runs `nib run --sandbox full-access` in an untrusted project. A unit test covers the override (`src/agent/loop/inner.rs:1967`).
-- No Windows pass is claimed. `Windows Tests` does not run for `development` pushes. In PR run [52114876064](https://github.com/skills-yaml/nib/actions/runs/52114876064) at `5b363af` it failed on existing library test failures on Windows, which are a separate follow-up. The same library tests failed in run [52099482678](https://github.com/skills-yaml/nib/actions/runs/52099482678), which did not include T098.
+- `Windows Tests` does not run for `development` pushes, so no Windows pass is claimed for `a7157c7`. In PR run [52114876064](https://github.com/skills-yaml/nib/actions/runs/52114876064) at `5b363af` it failed on existing library test failures on Windows, which are a separate follow-up. The same library tests failed in run [52099482678](https://github.com/skills-yaml/nib/actions/runs/52099482678), which did not include T098.
 
 ## Affected Areas
 
@@ -148,6 +155,7 @@ and [workspace/agents/memory/changelog.md](../../../agents/memory/changelog.md).
 - **2026-12-27:** Recorded acceptance evidence for AC-1 to AC-7 on Linux/macOS and resolved Memory Impact to `updated`. Verified that public `development-latest/nib-release.json` binds `0.8.0` to `a7157c76fa20f8c29b2ac9fca759164941cdfb62` with all four native archives (Release Artifacts run [50066620165](https://github.com/skills-yaml/nib/actions/runs/50066620165)), and marked `nib-cli-permissions` `released`. `T094` stays in `test`; Windows verification, main delivery and production publication remain pending.
 - **2026-12-27:** The final review for main found that AC-2 and AC-5 were recorded as met too early. Corrected both to partly met; [T098](../../test/tools-sandbox/T098_session_change_posture_visibility.md) completes them under patch `0.8.1`. `T094` stays in `test`.
 - **2026-12-27:** [T098](../../test/tools-sandbox/T098_session_change_posture_visibility.md) was integrated at `5b363afc93c8e7b297e72775a8d2640960ec9e20` via PR #88. AC-2 and AC-5 are now met on Linux/macOS by both specs together. `T094` stays in `test`.
+- **2026-12-28:** Recorded the Windows evidence from full CI run [52196160798](https://github.com/skills-yaml/nib/actions/runs/52196160798) of `3cf6037`. `T094` stays in `test`; main delivery and production publication remain pending.
 
 ## Integration Evidence
 
