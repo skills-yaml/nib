@@ -472,7 +472,7 @@ pub(crate) fn ensure_records_directory_until(
     ensure_records_directory_until_with_phase_hook(
         project_root,
         deadline,
-        SUBAGENT_RECORD_LOCK_TIMEOUT,
+        spawn_reconciliation_deadline_timeout(),
         |_| Ok(()),
     )
 }
@@ -484,7 +484,7 @@ pub(crate) fn ensure_records_directory_capability_until(
     let started = Instant::now();
     let effective_deadline = deadline.unwrap_or_else(|| {
         started
-            .checked_add(SUBAGENT_RECORD_LOCK_TIMEOUT)
+            .checked_add(spawn_reconciliation_deadline_timeout())
             .unwrap_or(started)
     });
     let directory = open_or_create_records_directory_capability_with_setup_hook(

@@ -74,14 +74,15 @@ never started.
 | AC-2 | The same holds for a commit on its branch, and the list does not fail. | The same test. |
 | AC-3 | The same holds for an ended record without any proof. | The same test. |
 | AC-4 | A subagent whose record still has its handoff and proves that it never started is removed completely, as before. This does not cover a real interrupted start whose record has lost the handoff; see Risks. | `a_leftover_preparation_of_a_subagent_that_never_started_is_removed`; it passes before and after. |
-| AC-5 | Interrupted starts are reconciled as before. | The existing delegation tests, unchanged. |
+| AC-5 | Interrupted starts are reconciled as before. | The existing delegation tests. Only time limits of some of them changed later; see the events below. |
 | AC-6 | The three cases of the table keep the record, worktree and branch. | Run once with real processes; not part of the test suite, because it depends on timing. |
 | AC-7 | The full gates pass, including macOS and Windows before main delivery. | `task verify` and hosted CI. |
 
 ## Affected Areas
 
 `src/tools/delegation/part_01.rs`, `src/tools/delegation/part_01b.rs` and
-`src/tools/delegation/handoff_tests.rs`.
+`src/tools/delegation/handoff_tests.rs`. For the time limits of existing tests: `part_00.rs`,
+`part_05.rs`, `part_06b.rs`, `test_part_0.rs` and `test_part_1.rs` in the same folder.
 
 ## Implementation Plan
 
@@ -155,5 +156,27 @@ Rationale: The rule for deciding whether a subagent ran is recorded in
   The review found no other place that takes something missing as proof that nothing ran. It did not
   cover macOS, Windows or `task verify`.
 - **2026-12-28:** After the review, AC-4 and the Risks were corrected. No code changed.
+- **2026-12-28:** The full CI run 52360702489 of `b2e101b` passed on macOS (2,246 tests) and Windows
+  (2,089 tests). On Linux the first pass of all tests was green. In the second pass, which measures
+  coverage, two older tests failed:
+  - `spawn_intent_and_session_atomic_phase_crashes_reconcile_exactly`: its child process ended after
+    5.34 seconds, before it reached the point at which the test kills it.
+  - `expired_spawn_preparation_retains_intent_until_fresh_restart_cleanup`: the list after the restart
+    failed with "subagent cancellation reconciliation deadline elapsed".
+
+  **Cause, inferred:** the machine stalled for several seconds, and steps with a fixed limit of 5
+  seconds ran out of time. The review reproduced both failures by adding one stall of about 5
+  seconds. The new code of T124 does not run in these tests, T120 adds no waiting, and `693faeb` and
+  `13decd8` behave in the same way. The log does not show the stall itself.
+
+  **Repair:** these tests check the recovery, not the limit. They now set longer limits, also for the
+  owner leases and the subagents folder, which ignored the setting before. A third test that kills
+  nib during a start gets the same limit on every system. nib itself keeps its limits of 5 seconds;
+  only test builds can set others. As a result, these tests no longer notice if a start takes more
+  than 5 seconds. The repair needs its own independent review.
+
+  **Remaining:** `expired_spawn_preparation_retains_intent_until_fresh_restart_cleanup` keeps the
+  limit of 5 seconds for the start itself, because it lets that limit expire on purpose. It can still
+  fail if a stall of several seconds hits the start before the intended point.
 - **2026-12-28:** Decision: joins the open 0.8.4 reservation without another bump, because nib must
   not delete finished work without a warning and 0.8.4 is not published yet.

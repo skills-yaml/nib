@@ -451,7 +451,7 @@ async fn expired_spawn_preparation_retains_intent_until_fresh_restart_cleanup() 
     // production five-second outer/three-second worktree budgets are not
     // under test and are too tight for repeated Git cleanup on a loaded
     // Windows runner.
-    let _reconciliation_timeout = SpawnReconciliationTimeoutGuard::set(Duration::from_secs(15));
+    let _reconciliation_timeout = SpawnReconciliationTimeoutGuard::set(Duration::from_secs(30));
 
     for cancellable in [false, true] {
         for phase in [

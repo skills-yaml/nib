@@ -26,8 +26,10 @@ itself was not run.
 - **How likely:** the time from saving `HandoffProven` to the saved commit was 13 to 27 ms in 6
   starts. The window for a pause is longer and ends within about 230 ms after the process scope file
   appears.
-- **From reading:** everything that uses up the limit of 5 seconds there has the same effect, for
-  example a suspended laptop or a very slow disk.
+- **The limit of 5 seconds applies in normal use.** From reading, every stall of several seconds there
+  can lead to the same block, for example a suspended laptop or a slow disk. nib does not have to be
+  paused on purpose. A CI run of T124 probably had such a stall: two tests of interrupted starts ran
+  out of time. That is inferred, and it did not show this block.
 - **Once also after the launch:** nib was paused later, and the subagent had already run and was
   cancelled. Its work was kept, but list and start were blocked.
 

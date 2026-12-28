@@ -165,6 +165,21 @@ pub(crate) fn spawn_reconciliation_deadline_timeout() -> Duration {
     }
 }
 
+/// The limit for the owner lease namespace; a test can raise it together with
+/// the reconciliation limit.
+pub(crate) fn owner_lease_namespace_timeout() -> Duration {
+    #[cfg(test)]
+    {
+        TEST_SPAWN_RECONCILIATION_TIMEOUT
+            .with(|timeout| timeout.get())
+            .unwrap_or(OWNER_LEASE_NAMESPACE_LOCK_TIMEOUT)
+    }
+    #[cfg(not(test))]
+    {
+        OWNER_LEASE_NAMESPACE_LOCK_TIMEOUT
+    }
+}
+
 pub(crate) fn spawn_reconciliation_worktree_timeout() -> Duration {
     #[cfg(test)]
     {
@@ -1251,7 +1266,7 @@ impl SubagentOwnerLease {
         validate_execution_ownership(plan.execution_generation, &plan.lease_id)?;
         Self::create_with_timeout_and_guard(
             project_root,
-            OWNER_LEASE_NAMESPACE_LOCK_TIMEOUT,
+            owner_lease_namespace_timeout(),
             plan,
             || Ok(()),
         )
@@ -1570,7 +1585,7 @@ impl SubagentOwnerLease {
             None => with_bounded_delegation_lock_in(
                 &lock_path,
                 &nib,
-                OWNER_LEASE_NAMESPACE_LOCK_TIMEOUT,
+                owner_lease_namespace_timeout(),
                 |_, deadline| {
                     external_guard()?;
                     self.remove_locked(Some(deadline), &mut external_guard)
@@ -1752,7 +1767,7 @@ pub(crate) fn remove_persisted_owner_lease_until_with_guard(
         None => with_bounded_delegation_lock_in(
             &lock_path,
             &nib,
-            OWNER_LEASE_NAMESPACE_LOCK_TIMEOUT,
+            owner_lease_namespace_timeout(),
             remove,
         ),
     }
