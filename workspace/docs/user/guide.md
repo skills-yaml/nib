@@ -121,16 +121,23 @@ API mode (`api`), approvals, or the permission to work in the folder (`[workspac
 Version 0.3.x saved that permission in this file. Let nib move these values to your user
 home, then put the cleaned file back into Git:
 
-1. Tell your teammates first. The cleaned file no longer gives them a shared key or endpoint.
-   Before pulling, each of them does steps 1 to 3 above, so that they have a copy of their
-   old file. If Git refuses the pull because that file was changed, they run
-   `git restore .nib/config.toml` and pull again. Then they install the new version and enter
-   the key with `nib auth` and an endpoint in `~/.nib/config.toml`.
+1. Tell your teammates first. The cleaned file no longer gives them a shared key, endpoint,
+   API mode or approval mode. Before pulling, each of them does steps 1 to 3 above, so that
+   they have a copy of their old file. If Git refuses the pull because that file was changed,
+   they run `git restore .nib/config.toml` and pull again. Then they install the new version
+   and enter the key with `nib auth`. For a shared endpoint they also set `base_url` for that
+   provider in `~/.nib/config.toml`, with the value from their copy, before they use nib. For
+   OpenAI, Grok, OpenRouter and Meta they set `api` there too: if the copy has no `api`, the
+   value was `chat_completions`, but `nib auth` sets `responses` for a new OpenAI entry. Other
+   providers do not accept `api`. These settings apply to all their projects.
 2. Run `git rm --cached .nib/config.toml`. The file stays on your disk. **Do not commit yet:**
-   that commit would delete the file for everyone who pulls it.
-3. Install the new version, run `nib doctor` and let it finish.
-4. Run `git add -f .nib/config.toml`, then `git show :.nib/config.toml`. Check that the file
-   contains no secret, for example under `[mcp.servers.<name>.env]`. Then commit.
+   that commit would delete the file for everyone who pulls it. Do not switch branches or
+   pull before step 4 either.
+3. Install the new version, run `nib doctor` and let it finish. If it reports a problem with
+   the configuration, solve that before step 4.
+4. Run `git add -f .nib/config.toml`, then `git show :.nib/config.toml`. Check that it
+   has no `api_key`, `api_keys`, `base_url`, `api`, `[approvals]` or `[workspace]`, and no
+   other secret, for example under `[mcp.servers.<name>.env]`. Then commit.
 5. Never commit the `.nib/legacy-<time>/` folders: they hold the old file with its keys. Add
    `.nib/legacy-*/` to `.gitignore` if Git does not ignore them yet.
 
@@ -322,9 +329,11 @@ To go back to an older nib, stop every nib process of the project, then:
    to `.nib/sessions/`.
 5. Copy the original configuration, `<project>/.nib/legacy-<time>/config.toml`, back to
    `<project>/.nib/config.toml`. There can be several `legacy-<time>` folders; use the one
-   that holds this file. Without it, the older nib finds no credentials and no custom
-   endpoint, because the migrated file does not contain them.
-   This file can hold API keys. If Git tracks `.nib/config.toml`, do not commit it.
+   that holds this file, or the newest if several do. Without it, the older nib finds no
+   credentials and no custom endpoint, because the migrated file does not contain them.
+   This file can hold API keys. If Git tracks `.nib/config.toml`, do not commit it. Before you
+   upgrade again, run `git restore .nib/config.toml` to get the cleaned file back, if you
+   committed it. This discards changes you made to the file since, so save those first.
 
 Sessions created or changed after the migration exist only in `~/.nib/nib.db`,
 which is kept; an older nib does not see them.
