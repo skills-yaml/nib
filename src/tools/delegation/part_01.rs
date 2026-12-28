@@ -1475,6 +1475,42 @@ pub(crate) fn record_has_valid_committed_spawn_handoff(record: &SubagentRecord) 
             == worktree_receipt
 }
 
+pub(crate) fn load_spawn_handoff_scope(
+    project_root: &Path,
+    records: &crate::daemons::state::StableDirectory,
+    subagent_id: &str,
+    deadline: Instant,
+) -> Result<Option<crate::sandbox::process::ProcessScopeRecord>, String> {
+    match crate::sandbox::process::ProcessScopeStore::open_existing_bound_to_records(
+        project_root,
+        records,
+        deadline,
+    )? {
+        Some(store) => store.try_load(subagent_id),
+        None => Ok(None),
+    }
+}
+
+/// Decides without a process scope whether the subagent ran. nib removes the
+/// scope of a subagent that ran only after its record has ended, so an ended
+/// record keeps its worktree unless it proves that the subagent never started.
+fn spawn_handoff_ran_without_scope(
+    intent: &SpawnPreparationIntentData,
+    record: &SubagentRecord,
+) -> Result<bool, String> {
+    match terminal_process_scope_authority(record)? {
+        Some((generation, _)) if generation != intent.owner.execution_generation => {
+            Err("terminal subagent handoff generation is inconsistent".to_string())
+        }
+        Some((_, TerminalProcessScopeAuthority::Cleanup(_))) => Ok(true),
+        Some((_, TerminalProcessScopeAuthority::LaunchAbort(_))) => Ok(false),
+        None => {
+            Ok(record.status != "running"
+                && record_spawn_handoff_matches(intent, record, "committed"))
+        }
+    }
+}
+
 pub(crate) fn spawn_handoff_has_execution_evidence(
     project_root: &Path,
     records: &crate::daemons::state::StableDirectory,
@@ -1483,16 +1519,10 @@ pub(crate) fn spawn_handoff_has_execution_evidence(
     deadline: Instant,
 ) -> Result<bool, String> {
     validate_spawn_preparation_process_scope_binding(intent, None)?;
-    let Some(store) = crate::sandbox::process::ProcessScopeStore::open_existing_bound_to_records(
-        project_root,
-        records,
-        deadline,
-    )?
+    let Some(scope) =
+        load_spawn_handoff_scope(project_root, records, &intent.subagent_id, deadline)?
     else {
-        return Ok(false);
-    };
-    let Some(scope) = store.try_load(&intent.subagent_id)? else {
-        return Ok(false);
+        return spawn_handoff_ran_without_scope(intent, record);
     };
     validate_spawn_preparation_process_scope_binding(intent, Some(&scope))?;
     if intent.handoff_process_scope.is_none() {

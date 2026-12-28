@@ -1186,3 +1186,18 @@ one again.
 Two deletions do not follow this yet. The shared deletion of state files can leave a renamed file,
 which its callers finish later. The deletion of a worktree can leave a renamed folder, which every
 later cleanup refuses (T123).
+
+## 2026-12-28 - T124: a missing process scope does not prove that a subagent never ran
+
+- Type: decision
+- Source: T124
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none
+
+Content:
+
+nib removes the process scope of a subagent also after a normal end. Code that may delete a record,
+worktree or branch must not take its absence as "never ran". The ended record decides: only its
+proof that the launch was stopped before it began allows the deletion. Without a proof, the work is
+kept.

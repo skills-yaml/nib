@@ -1192,3 +1192,16 @@ Content:
 Recorded in `decisions.md` that a time limit or another check can stop the replacement of a state
 file only before the old file is moved, that creating and filling a file is not interrupted, and
 when recovery may remove a temporary file.
+
+## 2026-12-28 - T124: a missing process scope does not prove that a subagent never ran
+
+- Type: decision
+- Source: T124
+- Confidence: high
+- Review: independent data-integrity review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` how nib decides whether a subagent ran when its process scope is
+missing. T124 is in `development`; its release is not decided.
