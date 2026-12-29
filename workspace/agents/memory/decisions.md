@@ -1160,7 +1160,8 @@ replaced while the folder is read can be missed, and its lease files can then be
 (T109).
 
 The MCP server sends, saves and prints an error only as fixed text or after redaction with the
-configured and profile secrets. If the profile cannot be loaded, it uses fixed text.
+configured and profile secrets, except a configuration error at start (T111). If the profile
+cannot be loaded, it uses fixed text.
 
 ## 2026-12-28 - T120: a check may stop a replacement only before the old file is moved
 
@@ -1201,3 +1202,54 @@ nib removes the process scope of a subagent also after a normal end. Code that m
 worktree or branch must not take its absence as "never ran". The ended record decides: only its
 proof that the launch was stopped before it began allows the deletion. Without a proof, the work is
 kept.
+
+## 2026-12-28 - T112: a lock timeout names its phase, and long work has its own limit
+
+- Type: decision
+- Source: T112
+- Confidence: high
+- Review: independent review before delivery
+- Supersedes: none
+
+Content:
+
+A timeout of a delegation lock says whether nib was preparing the lock, another process or
+thread held it, or the work under the lock was too slow, and adds the error of the work.
+"Held" is said only after an attempt to take the lock was refused. The start of the text
+stays fixed. Only the offline migration of old subagent locks has a separate limit for its
+work, 60 seconds after its lock is acquired; waiting for a lock stays at 5 seconds. When its
+time runs out, its receipt stays pending and the next run continues.
+
+## 2026-12-28 - T114: a user message after a tool result gets a boundary
+
+- Type: decision
+- Source: T114
+- Confidence: high
+- Review: independent review before delivery
+- Supersedes: none
+
+Content:
+
+A stored session never has a `user` message directly after a `tool` message, and this rule
+stays, because older versions check it when they load a session. nib code that adds a user
+message uses `Session::push_user_message`. After a tool result it first saves the assistant
+message `{"type":"turn_boundary"}`, in the same write; after any other message it adds
+nothing. The history, the session preview and `/copy` skip this boundary; the model receives
+it.
+
+## 2026-12-28 - T115: a run saves its tool result also after another message
+
+- Type: decision
+- Source: T115
+- Confidence: high
+- Review: independent review before delivery
+- Supersedes: none
+
+Content:
+
+Another process can save a background result or a message to a subagent between a run's tool
+request and the run's own result. The run then saves the boundary of T114 before its result,
+in the same write, with `Session::push_tool_message`. Only a run that saves its own tool
+results may use this function; elsewhere it could hide a wrong order. Background results are
+still saved at once, and no writer waits for the run. A result therefore does not always
+follow its request directly; it names its call.

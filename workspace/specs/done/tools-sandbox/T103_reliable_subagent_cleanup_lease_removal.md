@@ -30,7 +30,7 @@ reader that has just found the lease can then fail to open it. Effects:
 - **Addition of 2026-12-28:** while a subagent stays `running` with `recovery_required`,
   listing fails every time, not once, and cancelling it fails too. Reading it by its ID
   works. This was observed on Linux with a missing cleanup lease. See
-  [T106](../../development/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md).
+  [T106](../../test/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md).
 
 **Target outcome:** removing one subagent's lease never disturbs another operation, and a
 finished subagent keeps its result when its lease cannot be removed in time.
@@ -50,7 +50,7 @@ finished subagent keeps its result when its lease cannot be removed in time.
 - Changing the lock time limit.
 - Automatic recovery of a lost supervisor on macOS and Windows.
 - Changing the format of saved results.
-- Listing subagents while one of them needs recovery ([T106](../../development/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md)).
+- Listing subagents while one of them needs recovery ([T106](../../test/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md)).
 
 ## Acceptance Criteria
 
@@ -69,7 +69,7 @@ finished subagent keeps its result when its lease cannot be removed in time.
 that is missing without proof of cleanup is still reported" and did not say by which
 operation. The new test showed that listing subagents fails in this case instead of
 reporting the subagent. That defect is older than this task, which did not change the code
-concerned, and has its own spec, [T106](../../development/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md).
+concerned, and has its own spec, [T106](../../test/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md).
 
 ## Acceptance Evidence
 
@@ -153,7 +153,7 @@ the merge:
 - Known limits:
   - While one subagent needs recovery, for example because its cleanup lease is missing,
     listing subagents fails every time and that subagent cannot be cancelled. Reading a
-    subagent by its ID works. This was observed on Linux. See [T106](../../development/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md).
+    subagent by its ID works. This was observed on Linux. See [T106](../../test/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md).
   - If the scope cannot be marked complete within its time limit, for example because the
     lock stays busy, the output is still lost and the subagent is not recorded as
     completed.

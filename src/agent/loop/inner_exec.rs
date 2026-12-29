@@ -70,9 +70,8 @@ match state {
                     )
                     .err();
                     store
-                        .try_append_message_with_origin(
+                        .append_tool_message(
                             session_id,
-                            "tool",
                             &json!({"observations": observations}).to_string(),
                             MessageOrigin::ToolOutput,
                         )
@@ -362,9 +361,8 @@ match state {
                             })
                             .collect::<Vec<_>>();
                         store
-                            .try_append_message_with_origin(
+                            .append_tool_message(
                                 session_id,
-                                "tool",
                                 &json!({"observations": observations}).to_string(),
                                 MessageOrigin::ToolOutput,
                             )
@@ -418,9 +416,8 @@ match state {
                         })
                         .collect::<Vec<_>>();
                     store
-                        .try_append_message_with_origin(
+                        .append_tool_message(
                             session_id,
-                            "tool",
                             &json!({"observations": observations}).to_string(),
                             MessageOrigin::ToolOutput,
                         )
@@ -581,9 +578,8 @@ match state {
                         )
                         .map_err(|error| error.to_string())?;
                     store
-                        .try_append_message_with_origin(
+                        .append_tool_message(
                             session_id,
-                            "tool",
                             &json!({"observations": observations}).to_string(),
                             MessageOrigin::ToolOutput,
                         )
@@ -943,9 +939,8 @@ match state {
                 };
                 if let Some(error) = continuation_failure {
                     store
-                        .try_append_message_with_origin(
+                        .append_tool_message(
                             session_id,
-                            "tool",
                             &json!({"observations": observations}).to_string(),
                             MessageOrigin::ToolOutput,
                         )
@@ -988,9 +983,8 @@ match state {
                     .await?
                 } else {
                     store
-                        .try_append_message_with_origin(
+                        .append_tool_message(
                             session_id,
-                            "tool",
                             &json!({"observations": observations}).to_string(),
                             MessageOrigin::ToolOutput,
                         )
@@ -1523,9 +1517,8 @@ match state {
                             let next_step =
                                 next_step.as_deref().unwrap_or("the next approved step");
                             store
-                                .try_append_message_with_origin(
+                                .append_user_message(
                                     session_id,
-                                    "user",
                                     &format!("Continue with approved plan step: {next_step}"),
                                     MessageOrigin::RuntimeContinuation,
                                 )

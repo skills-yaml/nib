@@ -609,7 +609,7 @@ pub(crate) fn project_session_message(
 }
 
 pub(crate) fn is_transport_only_message(message: &crate::session::SessionMessage) -> bool {
-    if message.role.eq_ignore_ascii_case("tool") {
+    if message.role.eq_ignore_ascii_case("tool") || crate::session::is_turn_boundary(message) {
         return true;
     }
     if !message.role.eq_ignore_ascii_case("assistant") {

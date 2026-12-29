@@ -8,18 +8,44 @@ pub fn confirm_no_legacy_subagent_processes(project_root: &Path) -> Result<usize
 
 pub(crate) fn confirm_no_legacy_subagent_processes_with_scan_hook(
     project_root: &Path,
+    after_scan: impl FnMut(usize) -> Result<(), String>,
+) -> Result<usize, String> {
+    confirm_no_legacy_subagent_processes_with_hooks(
+        project_root,
+        OFFLINE_LOCK_MIGRATION_WORK_LIMIT,
+        after_scan,
+        |_| {},
+    )
+}
+
+/// What the offline migration has just done; tests can pause there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LegacyLockMigrationStep {
+    /// The number of lock pairs removed in the current pass.
+    PairsRemoved(usize),
+    /// The receipt was saved as completed.
+    Completed,
+}
+
+pub(crate) fn confirm_no_legacy_subagent_processes_with_hooks(
+    project_root: &Path,
+    work_limit: Duration,
     mut after_scan: impl FnMut(usize) -> Result<(), String>,
+    mut after_step: impl FnMut(LegacyLockMigrationStep),
 ) -> Result<usize, String> {
     let project_root = canonical_project_root(project_root)?;
     let deadline = Instant::now() + SUBAGENT_RECORD_LOCK_TIMEOUT;
     let records = open_or_create_records_directory(&project_root, Some(deadline))?;
     let lock_path = crate::paths::NibPaths::project_state(&project_root)
         .join(".subagent-legacy-lock-migration.lock");
-    with_bounded_delegation_lock_in_until(
-        &lock_path,
+    let work_deadline = std::cell::Cell::new(None);
+    let completed = std::cell::Cell::new(false);
+    let result = with_delegation_lock_and_work_limit(
         &records,
-        deadline,
+        DelegationLockClock::new(&lock_path, deadline, None),
+        DelegationWorkLimit::AfterAcquisition(work_limit),
         |records_directory, deadline| {
+            work_deadline.set(Some(deadline));
             let scan = scan_legacy_record_lock_namespaces(records_directory, Some(deadline))?;
             let existing = load_legacy_record_lock_migration_receipt(records_directory)?;
             let mut receipt = match existing {
@@ -57,7 +83,13 @@ pub(crate) fn confirm_no_legacy_subagent_processes_with_scan_hook(
                 Some(deadline),
                 &receipt,
                 &mut after_scan,
+                &mut after_step,
             ) {
+                // Out of time, not rejected: the receipt stays pending, and the
+                // next run continues with it.
+                if Instant::now() >= deadline {
+                    return Err(error);
+                }
                 receipt.phase = LegacyRecordLockMigrationPhase::Rejected;
                 let rejection = save_legacy_record_lock_migration_receipt(
                     records_directory,
@@ -78,9 +110,26 @@ pub(crate) fn confirm_no_legacy_subagent_processes_with_scan_hook(
             receipt.completed_at = Some(Utc::now());
             receipt.artifacts.clear();
             save_legacy_record_lock_migration_receipt(records_directory, &receipt, Some(deadline))?;
+            completed.set(true);
+            after_step(LegacyLockMigrationStep::Completed);
             Ok(artifact_count)
         },
-    )
+        |_| Ok(()),
+    );
+    result.map_err(|error| {
+        let out_of_time = work_deadline
+            .get()
+            .is_some_and(|deadline| Instant::now() >= deadline);
+        if out_of_time && completed.get() {
+            format!("{error}; the migration was already recorded as completed")
+        } else if out_of_time {
+            format!(
+                "{error}; run `nib doctor --fix --confirm-no-legacy-processes` again to continue the migration"
+            )
+        } else {
+            error
+        }
+    })
 }
 
 pub(crate) fn migrate_legacy_record_locks_with_scan_hook(
@@ -509,6 +558,7 @@ pub(crate) fn migrate_legacy_record_locks_locked_with_scan_hook(
     deadline: Option<Instant>,
     receipt: &LegacyRecordLockMigrationReceipt,
     after_scan: &mut impl FnMut(usize) -> Result<(), String>,
+    after_step: &mut impl FnMut(LegacyLockMigrationStep),
 ) -> Result<(), String> {
     let records = records_directory.path();
     let legacy_locks = records.join(".locks");
@@ -533,7 +583,7 @@ pub(crate) fn migrate_legacy_record_locks_locked_with_scan_hook(
             legacy_directory.verify_visible()?;
         }
         let initial_legacy_present = legacy_directory.is_some();
-        for id in ids {
+        for (index, id) in ids.into_iter().enumerate() {
             ensure_subagent_reconciliation_deadline(deadline)?;
             let name = format!("{id}.lock");
             let legacy_path = legacy_locks.join(&name);
@@ -587,6 +637,7 @@ pub(crate) fn migrate_legacy_record_locks_locked_with_scan_hook(
                     }
                 },
             )?;
+            after_step(LegacyLockMigrationStep::PairsRemoved(index + 1));
         }
         for quarantine in retained_quarantines {
             ensure_subagent_reconciliation_deadline(deadline)?;

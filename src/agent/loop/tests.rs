@@ -165,3 +165,6 @@ mod part_c;
 
 #[path = "question_form_tests.rs"]
 mod question_form_tests;
+
+#[path = "resume_tests.rs"]
+mod resume_tests;

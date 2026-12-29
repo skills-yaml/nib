@@ -138,9 +138,8 @@ pub(crate) fn persist_form_observation(
     outcome: &QuestionFormOutcome,
 ) -> Result<(), String> {
     store
-        .try_append_message_with_origin(
+        .append_tool_message(
             session_id,
-            "tool",
             &json!({"observations":observations}).to_string(),
             MessageOrigin::ToolOutput,
         )

@@ -555,11 +555,10 @@ pub(crate) fn format_current_plan(
 pub(crate) fn latest_assistant_output(session: Option<&Session>) -> Result<String, String> {
     session
         .and_then(|session| {
-            session
-                .messages
-                .iter()
-                .rev()
-                .find(|message| message.role.eq_ignore_ascii_case("assistant"))
+            session.messages.iter().rev().find(|message| {
+                message.role.eq_ignore_ascii_case("assistant")
+                    && !crate::session::is_turn_boundary(message)
+            })
         })
         .map(|message| message.content.clone())
         .filter(|content| !content.trim().is_empty())

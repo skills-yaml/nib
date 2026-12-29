@@ -1,8 +1,8 @@
 # T120: Complete the Replacement of a State File
 
-State: development
+State: test
 Primary Feature: tools-sandbox
-Status Rationale: Active implementation on 2026-12-28 after a macOS CI failure of the 0.8.4 candidate and a reproduction on Linux; the defect is older than 0.8.4; member of patch 0.8.4 (nib-folder-name-fixes) without another bump; independent data-integrity review approved the second revision at 693faeb; it ships with a known block after a failed start in a large repository, which T123 covers; integration remains pending.
+Status Rationale: Confirmed shared development merge f50e4b908e1246092a9f68c83ca01874b6869566 via PR #99 on 2026-12-28, pinned to independently reviewed head 6857502 with an identical tree; hosted Linux/macOS CI passed on that head, and CI run 52378305083 passed on Linux, macOS and Windows for the same commit; data-integrity review approved the second revision at 693faeb; member of patch 0.8.4 (nib-folder-name-fixes), applied once with T105; development publication of 0.8.4 verified at f50e4b9; it ships with a known block after a failed start in a large repository, which T123 covers; main delivery remains pending.
 
 ## Problem and Outcome
 
@@ -104,6 +104,13 @@ Risks.
   and kept.
 
 ## Acceptance Evidence
+
+Recorded 2026-12-28 against `68575023c60901e90d3189de9db2e77b9d7d482e`. Unless an entry says otherwise, its
+tests passed on Linux, macOS and Windows in hosted CI run
+[52378305083](https://github.com/skills-yaml/nib/actions/runs/52378305083).
+`a_failed_publication_restores_the_old_file_after_the_guard_expired` does not exist on Windows. The
+comparisons and single runs below were made on Linux before the merge. `task verify` passed on Linux with
+2,296 tests.
 
 - **AC-1, AC-2, AC-3:** `an_expired_guard_never_interrupts_the_replacement_of_a_file` failed before
   the change at calls 10 to 14 and passes now. `an_expired_guard_leaves_a_new_file_absent_or_complete`
@@ -263,3 +270,28 @@ is moved is recorded in
 - **2026-12-28:** The second independent review approved the revision at `693faeb` and measured the
   remaining worktree block in large repositories. Decision: 0.8.4 ships with this block documented,
   and T123 comes next.
+- **2026-12-28:** The final 0.8.4 candidate `6857502` was approved after independent review.
+  PR [#99](https://github.com/skills-yaml/nib/pull/99) merged it into `development` as `f50e4b9`. Moved
+  to `test`. No second version bump.
+- **2026-12-28:** Release Artifacts run
+  [52404856147](https://github.com/skills-yaml/nib/actions/runs/52404856147) published 0.8.4 as
+  `development-latest` from `f50e4b9`. In attempt 2 GitHub refused one request (HTTP 422, "Reference
+  update failed") and the script rolled back; attempt 3 published. That the refusal was a one-off is
+  inferred. All four checksums match `nib-release.json`, and the published Linux program reports 0.8.4.
+  The CI run of `development` at `f50e4b9`,
+  [52404856074](https://github.com/skills-yaml/nib/actions/runs/52404856074), had not finished when this
+  was recorded; this evidence does not rely on it.
+
+## Integration Evidence
+
+Revision: f50e4b908e1246092a9f68c83ca01874b6869566
+Outcome: passed
+
+PR [#99](https://github.com/skills-yaml/nib/pull/99) merged into shared `development` on
+2026-12-28T23:04:40Z, pinned to head `68575023c60901e90d3189de9db2e77b9d7d482e`. The merged tree is identical
+to that head. Pull request run
+[52387397702](https://github.com/skills-yaml/nib/actions/runs/52387397702) passed on Linux and macOS;
+`Windows Tests` does not run for pull requests into `development`. It passed in the full run
+[52378305083](https://github.com/skills-yaml/nib/actions/runs/52378305083) of the same commit, together with
+Linux (4,953 test results, where the suite runs twice) and macOS (2,246); Windows had 2,089. Main delivery is
+separate.

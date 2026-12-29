@@ -1205,3 +1205,42 @@ Content:
 
 Recorded in `decisions.md` how nib decides whether a subagent ran when its process scope is
 missing. T124 is in `development`.
+
+## 2026-12-28 - T112: a lock timeout names its phase, and long work has its own limit
+
+- Type: decision
+- Source: T112
+- Confidence: high
+- Review: independent review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` what a timeout of a delegation lock says, and that the offline
+migration has a separate limit for its work. T112 is in `development`.
+
+## 2026-12-28 - T114: a user message after a tool result gets a boundary
+
+- Type: decision
+- Source: T114
+- Confidence: high
+- Review: independent review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` how nib adds a user message after a tool result. T114 is in
+`development`, and T115 records a related open problem in `backlog`.
+
+## 2026-12-28 - T115: a run saves its tool result also after another message
+
+- Type: decision
+- Source: T115
+- Confidence: high
+- Review: independent review before delivery
+- Supersedes: none
+
+Content:
+
+Recorded in `decisions.md` how a run saves its tool result after a message of another process.
+T115 is in `development`; T116 and T119 record related open problems in `backlog`.

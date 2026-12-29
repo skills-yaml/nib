@@ -709,6 +709,90 @@ fn dropping_the_runtime_cannot_leave_a_spawned_record_running() {
     );
 }
 
+/// T115: a message that reaches a subagent while it executes a tool does not
+/// stop its run.
+#[tokio::test]
+async fn a_message_during_a_subagent_command_keeps_its_result() {
+    let root = git_repository();
+    let worktree = Worktree::create(root.path(), "sub-busy").expect("worktree");
+    let mut config = nib::config::NibConfig::default();
+    config
+        .llm
+        .add_or_update_provider("mock".to_string(), "mock-model".to_string(), None);
+    config.llm.active_provider = Some("mock".to_string());
+    config.daemons.cron_enabled = false;
+    config.daemons.curator_enabled = false;
+    nib::config::save_nib_config_full(&worktree.path, &mut config).expect("child config");
+    let record = SubagentRecord {
+        id: "sub-busy".to_string(),
+        parent_session_id: Some("parent".to_string()),
+        child_session_id: "child".to_string(),
+        prompt: "signalled foreground terminal".to_string(),
+        // A running record needs the owner lease of its spawner; the message
+        // takes the same path for every status.
+        status: "completed".to_string(),
+        execution_generation: None,
+        owner_lease: None,
+        worktree_path: worktree.path.clone(),
+        branch: worktree.branch.clone(),
+        branch_oid: Some(worktree.branch_oid.clone()),
+        result: None,
+        error: None,
+        verification: None,
+        created_at: Utc::now(),
+        updated_at: Utc::now(),
+    };
+    write_subagent_record(root.path(), &record).expect("record");
+
+    let started = worktree.path.join("started");
+    let message = async {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while !started.exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the subagent executes its command");
+        send_message_to_subagent(
+            &json!({"subagent_id": "sub-busy", "message": "also check the docs"}),
+            root.path(),
+        )
+        .expect("message");
+        std::fs::write(worktree.path.join("release"), "").expect("release");
+    };
+    let run = nib::agent::run_agent_loop(
+        worktree.path.clone(),
+        "child",
+        &record.prompt,
+        nib::agent::AgentLoopConfig {
+            max_steps: 8,
+            auto_approve: true,
+            ..Default::default()
+        },
+    );
+    let (summary, ()) = tokio::join!(run, message);
+    assert_eq!(
+        summary.expect("the subagent continues").outcome,
+        "completed"
+    );
+    let child = SessionStore::for_project(&worktree.path)
+        .expect("child session store")
+        .load("child")
+        .expect("child session");
+    child.validate_message_sequence().expect("valid transcript");
+    let message = child
+        .messages
+        .iter()
+        .position(|message| message.content == "also check the docs")
+        .expect("stored message");
+    assert_eq!(child.message_origin(message), MessageOrigin::ToolOutput);
+    assert_eq!(child.messages[message + 1].role, "assistant");
+    assert_eq!(child.messages[message + 2].role, "tool");
+    assert!(child.messages[message + 2]
+        .content
+        .contains("active result"));
+}
+
 #[tokio::test]
 #[expect(clippy::too_many_lines, reason = "legacy function recorded by T044")]
 async fn subagent_merge_requires_successful_verification_and_preserves_result() {
@@ -754,6 +838,27 @@ async fn subagent_merge_requires_successful_verification_and_preserves_result() 
         let child = child_store.load("child").expect("child session");
         assert_eq!(child.messages[0].role, "user");
         assert_eq!(child.message_origin(0), MessageOrigin::ToolOutput);
+        assert!(child.human_intent.is_empty());
+        // A child that stopped behind a tool result accepts a message (T114).
+        for (role, content) in [("assistant", "intent"), ("tool", "result")] {
+            child_store
+                .try_append_message("child", role, content)
+                .expect("child message");
+        }
+    }
+    send_message_to_subagent(
+        &json!({"subagent_id": "sub-test", "message": "continue"}),
+        root.path(),
+    )
+    .expect("message after a tool result");
+    {
+        let child_store = SessionStore::for_project(&worktree.path).expect("child session store");
+        let child = child_store.load("child").expect("child session");
+        assert_eq!(child.messages.last().expect("message").content, "continue");
+        assert_eq!(
+            child.message_origin(child.messages.len() - 1),
+            MessageOrigin::ToolOutput
+        );
         assert!(child.human_intent.is_empty());
     }
 

@@ -33,7 +33,7 @@ folder. If that name contains a configured secret, the secret is saved with it.
 - For a scheduled run that failed, the error is a fixed text or is redacted with the
   configured secrets before it is saved.
 
-[T105](../../development/agent-runtime/T105_plan_verification_in_folders_named_like_a_secret.md)
+[T105](../../test/agent-runtime/T105_plan_verification_in_folders_named_like_a_secret.md)
 names the timer errors as a known limit.
 
 **Target outcome:** timer errors saved in a session or in the daemon audit log contain no

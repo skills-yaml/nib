@@ -184,6 +184,108 @@ fn detached_terminal_survives_parent_and_is_visible_to_later_processes() {
     }));
 }
 
+/// The output of a command; its request also contains the printed text.
+fn stdout_marker(output: &str) -> String {
+    format!(r#""stdout":"{output}"#)
+}
+
+fn stored_tool_results(session: &nib::session::Session, marker: &str) -> usize {
+    session
+        .messages
+        .iter()
+        .filter(|message| message.role == "tool" && message.content.contains(marker))
+        .count()
+}
+
+/// T115: a real worker delivers its result while another run of the session
+/// executes a command. Files order the two commands, not fixed times.
+#[test]
+fn a_worker_result_during_a_later_run_keeps_every_result() {
+    let root = fixture();
+    let steps = ["--yes", "--max-steps", "8"];
+    let mut first = vec!["run", "late background terminal"];
+    first.extend(steps);
+    successful_nib(root.path(), &first);
+    let store = SessionStore::for_project(root.path()).expect("profile sessions");
+    let session_id = store.get_latest_id().expect("session id");
+    let late_task = only_task(root.path())["id"]
+        .as_str()
+        .expect("task id")
+        .to_string();
+
+    let output = std::thread::scope(|scope| {
+        let mut second = vec![
+            "run",
+            "signalled foreground and prepared background",
+            "-s",
+            &session_id,
+        ];
+        second.extend(steps);
+        let project = root.path();
+        let active = scope.spawn(move || nib(project, &second));
+        let started = Instant::now();
+        while stored_tool_results(
+            &store.load(&session_id).expect("session"),
+            "background_task_result",
+        ) == 0
+            && !active.is_finished()
+            && started.elapsed() < Duration::from_secs(30)
+        {
+            sleep(Duration::from_millis(50));
+        }
+        std::fs::write(project.join("release"), "").expect("release");
+        active.join().expect("second run")
+    });
+    let session = store.load(&session_id).expect("session");
+    let tasks = task_json(root.path(), &["task", "list"])["tasks"].clone();
+    let prepared = tasks
+        .as_array()
+        .expect("tasks")
+        .iter()
+        .find(|task| task["id"] != late_task.as_str())
+        .map(|task| task["id"].as_str().expect("task id").to_string());
+    assert!(
+        output.status.success(),
+        "stderr:\n{}\nroles: {:?}\ntasks: {tasks}",
+        String::from_utf8_lossy(&output.stderr),
+        session
+            .messages
+            .iter()
+            .map(|message| message.role.as_str())
+            .collect::<Vec<_>>()
+    );
+    let prepared = prepared.expect("background command of the second run");
+    let completed = wait_for_terminal_status(root.path(), &prepared, "completed");
+    assert_eq!(completed["result"]["stdout"], "prepared result\n");
+    let started = Instant::now();
+    while stored_tool_results(
+        &store.load(&session_id).expect("session"),
+        &stdout_marker("prepared result"),
+    ) == 0
+    {
+        assert!(started.elapsed() < Duration::from_secs(15));
+        sleep(Duration::from_millis(50));
+    }
+
+    let session = store.load(&session_id).expect("session");
+    session
+        .validate_message_sequence()
+        .expect("valid transcript");
+    for marker in ["late result", "active result", "prepared result"] {
+        assert_eq!(
+            stored_tool_results(&session, &stdout_marker(marker)),
+            1,
+            "{marker}"
+        );
+    }
+    let position = |marker: &str| {
+        session.messages.iter().position(|message| {
+            message.role == "tool" && message.content.contains(&stdout_marker(marker))
+        })
+    };
+    assert!(position("late result") < position("active result"));
+}
+
 #[test]
 fn a_later_process_can_cancel_and_reconcile_a_detached_terminal() {
     let root = fixture();

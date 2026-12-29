@@ -1,8 +1,8 @@
 # T106: List Subagents When One Needs Recovery
 
-State: development
+State: test
 Primary Feature: tools-sandbox
-Status Rationale: Active implementation on 2026-12-28; observed on Linux and older than T103; member of patch 0.8.4 (nib-folder-name-fixes), applied once with T105; independent review approved `3ace79b` and `788efd6`; the combined review with T105 at `c1b18de` requested one change; its re-review and integration remain pending.
+Status Rationale: Confirmed shared development merge f50e4b908e1246092a9f68c83ca01874b6869566 via PR #99 on 2026-12-28, pinned to independently reviewed head 6857502 with an identical tree; hosted Linux/macOS CI passed on that head, and CI run 52378305083 passed on Linux, macOS and Windows for the same commit; member of patch 0.8.4 (nib-folder-name-fixes), applied once with T105; development publication of 0.8.4 verified at f50e4b9; main delivery remains pending.
 
 ## Problem and Outcome
 
@@ -73,27 +73,30 @@ and explained. nib still never claims a cleanup that it did not prove.
 
 ## Acceptance Evidence
 
-Recorded 2026-12-28 on Linux only. macOS and Windows are open until hosted CI has run the
-tests.
+Recorded 2026-12-28 against `68575023c60901e90d3189de9db2e77b9d7d482e`. Unless an entry says otherwise, its
+tests passed on Linux, macOS and Windows in hosted CI run
+[52378305083](https://github.com/skills-yaml/nib/actions/runs/52378305083).
 
-- **AC-1: met on Linux.** `a_subagent_that_needs_recovery_does_not_hide_the_others` lists one
+- **AC-1: met.** `a_subagent_that_needs_recovery_does_not_hide_the_others` lists one
   lost, one live and one completed subagent three times.
   `an_unfinished_subagent_without_its_cleanup_lease_needs_recovery` and
   `dead_anchor_only_record_without_process_scope_requires_recovery` list a subagent without a
   cleanup lease and one without a scope record.
-- **AC-2: met on Linux.** The same tests check the outcome, the ID, the worktree and the
+- **AC-2: met.** The same tests check the outcome, the ID, the worktree and the
   branch, and that the explanation is not saved in the subagent record.
-- **AC-3: met on Linux**, apart from the rare case under "Known limits". The same tests, and
+- **AC-3: met**, apart from the rare case under "Known limits". The same tests, and
   `listing_keeps_every_lease_file_of_a_subagent_that_needs_recovery`,
   `a_renamed_lease_file_of_a_live_subagent_is_kept`,
   `a_sweep_with_an_old_list_keeps_the_lease_of_a_new_running_subagent` and
   `a_sweep_removes_no_lease_while_a_record_is_unclear`.
-- **AC-4: met on Linux.** `nib_get_status_works_while_another_subagent_needs_recovery`.
-- **AC-5: met on Linux.** `cancelling_a_subagent_that_needs_recovery_fails_and_names_it`.
-- **AC-6: met on Linux.** `a_subagent_that_is_still_cleaned_up_does_not_break_the_list`, and
-  the trials with real subagents below.
-- **AC-7: met on Linux.** The existing tests pass with every assertion kept, and the AC-1
+- **AC-4: met.** `nib_get_status_works_while_another_subagent_needs_recovery`.
+- **AC-5: met.** `cancelling_a_subagent_that_needs_recovery_fails_and_names_it`.
+- **AC-6: met.** `a_subagent_that_is_still_cleaned_up_does_not_break_the_list`. The trials with real
+  subagents below ran on Linux only.
+- **AC-7: met.** The existing tests pass with every assertion kept, and the AC-1
   test also checks that an unused lease is removed while a lost subagent is listed.
+- **Full gates: met.** `task verify` passed on Linux with 2,296 tests, and run [52378305083](https://github.com/skills-yaml/nib/actions/runs/52378305083)
+  passed on Linux, macOS and Windows. The revision delivered to `main` still needs its own full pass.
 
 ## Test Evidence
 
@@ -223,3 +226,28 @@ files of a running subagent are kept, is recorded in
   MCP server saved and returned cancellation errors without redaction. The route is older than
   this task. [T111](../../backlog/tools-sandbox/T111_redact_errors_in_state_files_and_on_stderr.md)
   records the places that remain.
+- **2026-12-28:** The final 0.8.4 candidate `6857502` was approved after independent review.
+  PR [#99](https://github.com/skills-yaml/nib/pull/99) merged it into `development` as `f50e4b9`. Moved
+  to `test`. No second version bump.
+- **2026-12-28:** Release Artifacts run
+  [52404856147](https://github.com/skills-yaml/nib/actions/runs/52404856147) published 0.8.4 as
+  `development-latest` from `f50e4b9`. In attempt 2 GitHub refused one request (HTTP 422, "Reference
+  update failed") and the script rolled back; attempt 3 published. That the refusal was a one-off is
+  inferred. All four checksums match `nib-release.json`, and the published Linux program reports 0.8.4.
+  The CI run of `development` at `f50e4b9`,
+  [52404856074](https://github.com/skills-yaml/nib/actions/runs/52404856074), had not finished when this
+  was recorded; this evidence does not rely on it.
+
+## Integration Evidence
+
+Revision: f50e4b908e1246092a9f68c83ca01874b6869566
+Outcome: passed
+
+PR [#99](https://github.com/skills-yaml/nib/pull/99) merged into shared `development` on
+2026-12-28T23:04:40Z, pinned to head `68575023c60901e90d3189de9db2e77b9d7d482e`. The merged tree is identical
+to that head. Pull request run
+[52387397702](https://github.com/skills-yaml/nib/actions/runs/52387397702) passed on Linux and macOS;
+`Windows Tests` does not run for pull requests into `development`. It passed in the full run
+[52378305083](https://github.com/skills-yaml/nib/actions/runs/52378305083) of the same commit, together with
+Linux (4,953 test results, where the suite runs twice) and macOS (2,246); Windows had 2,089. Main delivery is
+separate.

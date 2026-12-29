@@ -66,6 +66,197 @@ binary's embedded commit against the checkout HEAD, and records the executable S
 under `target/release-qualification/`. A dirty-worktree run is useful harness evidence
 but is explicitly ineligible as proof of a published exact-revision artifact.
 
+### Upgrading from 0.3.x
+
+Versions from 0.6.0 on move a project's configuration and state when they first open it. A
+test on Linux with the published 0.3.1 and 0.8.3 found no lost data, but a few things
+stop working or change. macOS and Windows were not tested.
+
+Do these steps in every project, and in every worktree that you created yourself with
+`git worktree add`: each has its own `.nib` folder. Use the old version until step 4.
+
+1. **Close every nib session of the project.** An old session that stays open fails at its
+   next message.
+2. **Save the text of your timers, then let all jobs end.** Jobs do not survive the upgrade:
+   any command of the new version that opens the project, even `nib doctor`, ends them
+   without a message. Cancelling a timer removes its text from the job, and `nib task list`
+   does not show the text, so save it first:
+
+   ```bash
+   mkdir -m 700 ~/nib-backup-myproject
+   grep -HE '"(prompt|interval_secs|repeat_count)"' \
+     .nib/profiles/*/daemons/tasks/timer-*.json > ~/nib-backup-myproject/timers.txt
+   nib task list
+   ```
+
+   Use another folder name for each project. "No such file" (or "no matches found") means
+   that there are no timers in the usual place. If a profile has its own `state_dir`, look in
+   `<state_dir>/daemons/tasks/` too. Let background commands finish. Let timers that are due
+   soon finish as well, and stop the others with `nib task cancel <id>`. After the upgrade,
+   ask nib to create them again.
+
+   The session that created a timer in 0.3.x keeps the text too. If you cancelled a timer too
+   early, this prints the text of every timer, also after the upgrade:
+
+   ```bash
+   grep -rhA 8 --include='*.json' '"timer_scheduled"' .nib
+   ```
+3. **Copy the project's `.nib` folder** when `nib task list` shows no waiting or running job:
+
+   ```bash
+   cp -a .nib ~/nib-backup-myproject/
+   ```
+
+   The copy can contain API keys and your conversations: keep it private, and delete it when
+   you no longer need it. Use it only to look up or restore single files. Do not run nib or
+   Git inside it, and do not put it back as a whole after the upgrade.
+4. **Check whether Git tracks the configuration:** run `git ls-files .nib/config.toml`. If it
+   prints nothing, install the new version, run `nib doctor` and let it finish. If it prints
+   the file, follow the next section instead.
+
+#### If `.nib/config.toml` is in Git
+
+The new version refuses a tracked file that holds an API key, an endpoint (`base_url`), an
+API mode (`api`), approvals, or the permission to work in the folder (`[workspace]`).
+Version 0.3.x saved that permission in this file. Let nib move these values to your user
+home, then put the cleaned file back into Git:
+
+1. Tell your teammates first. The cleaned file no longer gives them a shared key, endpoint,
+   API mode or approval mode. Before pulling, each of them does steps 1 to 3 above, so that
+   they have a copy of their old file. If Git refuses the pull because that file was changed,
+   they run `git restore .nib/config.toml` and pull again. Then they install the new version
+   and enter the key with `nib auth`. For a shared endpoint they also set `base_url` for that
+   provider in `~/.nib/config.toml`, with the value from their copy, before they use nib. For
+   OpenAI, Grok, OpenRouter and Meta they set `api` there too: if the copy has no `api`, the
+   value was `chat_completions`, but `nib auth` sets `responses` for a new OpenAI entry. Other
+   providers do not accept `api`. These settings apply to all their projects.
+2. Run `git rm --cached .nib/config.toml`. The file stays on your disk. **Do not commit yet:**
+   that commit would delete the file for everyone who pulls it. Do not switch branches or
+   pull before step 4 either.
+3. Install the new version, run `nib doctor` and let it finish. If it reports a problem with
+   the configuration, solve that before step 4.
+4. Run `git add -f .nib/config.toml`, then `git show :.nib/config.toml`. Check that it
+   has no `api_key`, `api_keys`, `base_url`, `api`, `[approvals]` or `[workspace]`, and no
+   other secret, for example under `[mcp.servers.<name>.env]`. Then commit.
+5. Never commit the `.nib/legacy-<time>/` folders: they hold the old file with its keys. Add
+   `.nib/legacy-*/` to `.gitignore` if Git does not ignore them yet.
+
+A key that was committed is still in the Git history, so replace it. On a branch or in a
+worktree that still has the old file, nib stops and names the settings; merge the commit
+there.
+
+What changes:
+
+- **Edits happen in your project folder.** 0.3.x worked in a separate Git worktree. To keep
+  that, set `execution.workspace = "worktree"` or start nib with `--worktree`; see
+  [Where nib works](#where-nib-works). Old worktrees stay where they are.
+- **Permission modes have new names.** `manual` and `smart` now mean `ask`, and `off` means
+  `auto`. `manual` was the default, so the migration leaves it out of the project's settings:
+  if you set `mode = "auto"` in `~/.nib/config.toml`, it applies to that project too.
+  `nib doctor` shows the mode in effect.
+- **Remembered commands ask again** until you run `/permissions trust` in the project. This
+  also accepts the allow lines in its `AGENTS.md` and `CLAUDE.md`.
+- **Jobs that were still running** stay listed as `running`, and `nib doctor` does not report
+  them. nib does not run them again. `nib task reconcile` marks them as `failed` once their
+  worker has been gone for about half a minute, and removes the text of a timer from the
+  job. Copy the text first, from the timer's file in
+  `~/.nib/projects/<project-key>/profiles/<id>/daemons/tasks/`, or use the last command of
+  step 2 above.
+
+#### If nib stops with "atomic state target"
+
+If nib is killed while it replaces `.nib/config.toml`, neither version starts, and the
+message names that file. Nothing is lost: the old file is still there under a longer name.
+Close nib in the project, then look for it:
+
+```bash
+ls -A .nib | grep 'previous-config.toml'
+```
+
+It is called `.config.toml.tmp-<characters>.previous-config.toml`.
+
+- **"target is missing while an unproven prior artifact exists":** rename that file to
+  `.nib/config.toml`. nib migrates it at the next start.
+- **"target and an ambiguous prior artifact both exist":** `.nib/config.toml` is already the
+  new file. Move the old one out of `.nib`.
+
+Run `nib doctor` to check. The old file can contain API keys: keep it private, and delete it
+when you no longer need it.
+
+To return to 0.3.x, follow the steps for going back under
+[Runtime state from older versions](#runtime-state-from-older-versions).
+
+#### If subagents fail with "requiring exact physical recovery"
+
+This can also happen without an upgrade. When the start of a subagent fails or nib is killed
+during it, mostly in a large repository, nib may not finish deleting the worktree it had
+created. nib has then already renamed the folder and no longer accepts it, so listing and
+starting subagents fails in this project. These messages belong to it:
+
+- "partial worktree cleanup deadline exceeded" or "failed to validate managed worktree path:
+  No such file or directory". They name no path and appear while the same nib is still open.
+- "persisted cleanup quarantine requiring exact physical recovery" with a path, after nib was
+  started again. The path no longer exists, because nib renamed that folder.
+
+These steps were tried on Linux with 0.8.3, not on macOS or Windows.
+
+1. Close every nib that runs in this project, start nib again and list the subagents. If the
+   list works, nothing more is needed. Otherwise note the path in the error. If the error
+   still names no path, do this step once more.
+2. Close every nib in this project again.
+3. Open the folder that contains the path from the error. It is either a
+   `worktrees/subagents` folder in nib's state folder or `.git/worktrees` in your project.
+   Look for a folder whose name is `.nib-cleanup-` followed by 64 characters. It is hidden;
+   `ls -A` shows it. If the error says "requiring exact physical recovery" but names no path,
+   look in both places.
+4. Move the folder to a new, empty folder outside your project, outside nib's state folder and
+   outside `.git`. Do not delete it yet, and do not rename it back.
+5. Start nib and list the subagents. If this fails with "no longer has its exact durable
+   ownership receipt", list them once more: nib has then finished its cleanup. If the list
+   fails with one of the messages above again, repeat from step 1. In a large repository this
+   can happen once more. Use a different place for each folder you move, because two of them
+   can have the same name.
+6. When the list works, check that the moved folders hold nothing you need. Parts of them may
+   already be missing. Then delete them.
+
+If there are several such folders in one place, this command prints the 64 characters of the
+right one on Linux. Replace `NAME` with the last part of the path in the error:
+
+```bash
+printf 'nib-cleanup-quarantine-v1\0%s' 'NAME' | sha256sum
+```
+
+If the error is a different one, or you cannot tell which folder is the right one, move
+nothing. Do not delete nib's own files to repair this.
+
+#### If subagents fail after an interrupted start
+
+This can also happen without an upgrade. When nib is killed at the end of a subagent's start,
+or stands still there for more than 5 seconds, for example because the disk is very slow, the
+computer is overloaded or the nib process was stopped for a while, listing and starting
+subagents can fail in this project from then on. These messages belong to it:
+
+- "subagent record does not exactly match preparation intent", followed by the subagent's id
+- "terminal subagent handoff has no exact persisted process authority"
+
+These steps were tried on Linux with 0.8.3, not on macOS or Windows.
+
+1. Close every nib that runs in this project, start nib again and list the subagents. Go on
+   only if one of these two messages appears again.
+2. Close every nib in this project again.
+3. Open `~/.nib/projects/<project-key>/subagents/.preparations/`. It is hidden; `ls -A` shows
+   it. It usually holds one file, `<id>.json`. If the message names an id, take the file with
+   that id. If it names none and there are several files, move nothing. There is no tried
+   repair for this case yet, so do not delete any of the files either. Subagents stay blocked
+   in this project for now.
+4. Move this file to a place outside nib's state folder. Do not change it, and do not move it
+   back.
+5. Start nib and list the subagents.
+
+The interrupted subagent stays in the list, usually as `failed`. nib keeps its record, its
+worktree and its branch, so check them for work you need. When the list works, you can delete
+the moved file.
+
 ## Project Setup
 
 Run `nib` from the configured profile root, normally the Git top-level directory.
@@ -140,9 +331,10 @@ When this version loads a project that still has them, nib moves the state to
   that project and says what to close; a session that crashed counts as running for two
   minutes. `nib doctor` keeps working. On Windows, also close any program that still has
   the old files open;
-- before you upgrade from an older version, let its background tasks and timers finish.
-  nib cannot detect a background worker or waiting timer that keeps running after its
-  session has ended;
+- before you upgrade from an older version, let its background tasks and timers end, and save
+  the text of timers that you cancel. nib cannot detect a background worker or waiting timer
+  that keeps running after its session has ended, and the move ends it without a message;
+  see [Upgrading from 0.3.x](#upgrading-from-03x);
 - do not run nib in the same project from several containers, or from a container and
   the host, during the upgrade: they may not see each other's processes;
 - project memory from before profiles is copied into the default profile the first time
@@ -191,14 +383,28 @@ To go back to an older nib, stop every nib process of the project, then:
 1. Delete the "state moved" markers `.nib/profiles/<id>/.legacy-state-migration-v1.json`
    (they hold `"version": 2`); older versions refuse to load a profile while
    they are there.
-2. Move each entry listed under `moved` in
+2. Move new copies out of the way. Every start of the older nib since the upgrade, even one
+   that it refused, created folders such as `daemons`, `managed-skills` and `sessions` in
+   `.nib/profiles/<id>/`. If `.nib` already has an entry that you move back in step 3 or 4,
+   move that entry out of `.nib` first, and with `sessions` also the `.nib-lock-*.anchor`
+   files beside it. Otherwise the saved folders end up inside the new ones, and the older nib
+   stops with "session directory identity marker is missing". Keep what you moved: it can
+   hold work that you did in between. Do not start the older nib again before the last step.
+3. Move each entry listed under `moved` in
    `~/.nib/projects/<project-key>/state.toml` from that folder back to the same
    path below `<project>/.nib/`. The state was moved, not copied, so the legacy
    copies do not hold it.
-3. Move `<project>/.nib/legacy-<time>/sessions/profiles/<id>/sessions/` back to
+4. Move `<project>/.nib/legacy-<time>/sessions/profiles/<id>/sessions/` back to
    `.nib/profiles/<id>/sessions/`, the `.nib-lock-*.anchor` files next to it back to
    `.nib/profiles/<id>/`, and `legacy-<time>/sessions/sessions/` (if present) back
    to `.nib/sessions/`.
+5. Copy the original configuration, `<project>/.nib/legacy-<time>/config.toml`, back to
+   `<project>/.nib/config.toml`. There can be several `legacy-<time>` folders; use the one
+   that holds this file, or the newest if several do. Without it, the older nib finds no
+   credentials and no custom endpoint, because the migrated file does not contain them.
+   This file can hold API keys. If Git tracks `.nib/config.toml`, do not commit it. Before you
+   upgrade again, run `git restore .nib/config.toml` to get the cleaned file back, if you
+   committed it. This discards changes you made to the file since, so save those first.
 
 Sessions created or changed after the migration exist only in `~/.nib/nib.db`,
 which is kept; an older nib does not see them.
@@ -274,10 +480,15 @@ time this version loads such a file, and Git does not track it, nib migrates it:
 - the project file is rewritten as preferences only, without values that equal the
   defaults.
 
-The migration is idempotent and safe to interrupt: the next load reuses the kept
-original and finishes. A file that the repository ships (tracked by Git) is never
-migrated: user-only values in it are refused, and default-valued ones are ignored.
-After the migration, user-only values added to the project file again are refused.
+An interrupted migration loses nothing, and the next load usually reuses the kept original
+and finishes. If nib is killed at the moment it replaces `.nib/config.toml`, it stops at the
+next start until you put one file in its place; see
+[If nib stops with "atomic state target"](#if-nib-stops-with-atomic-state-target).
+
+A file that the repository ships (tracked by Git) is never migrated: user-only values in it
+are refused, and default-valued ones are ignored. To move the values out and keep the file in
+Git, see [If `.nib/config.toml` is in Git](#if-nibconfigtoml-is-in-git). After the migration,
+user-only values added to the project file again are refused.
 
 ### Configuration
 
@@ -665,6 +876,11 @@ binary and repeat the explicit command; there is no environment-variable bypass.
 Native namespace staging resumes only when its exact identity-bound receipt is its sole
 content. Doctor preserves unmarked, mismatched, or extra-content staging byte-for-byte
 and reports its path; inspect it and remove only that exact directory before retrying.
+
+The command waits up to 5 seconds for its lock and then works for up to 60 seconds. If
+another process or thread holds the lock, the error says so. If the work itself takes
+longer, for example on a slow disk, the error asks you to run the same command again; it
+then continues where it stopped.
 
 ## Use
 

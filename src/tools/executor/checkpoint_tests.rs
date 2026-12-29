@@ -238,6 +238,53 @@ async fn edits_and_rewind_work_when_git_converts_line_endings() {
     assert_eq!(std::fs::read(&file).expect("restored file"), b"one\n");
 }
 
+/// T114: the note is saved when the session ends with a tool result.
+#[tokio::test]
+async fn rewind_after_a_tool_result_records_its_note() {
+    let _home = TestNibHome::isolated();
+    let root = tempfile::tempdir().expect("root");
+    std::fs::write(root.path().join("a.txt"), "one\n").expect("seed");
+    commit_fixture(root.path(), "false");
+    let store = SessionStore::new(root.path());
+    let session = store.create_session();
+    let config = ExecutionConfig {
+        plan_mode: false,
+        ..ExecutionConfig::default()
+    };
+    let mut executor = ToolExecutor::new(root.path().to_path_buf(), config)
+        .with_session_store(store.clone())
+        .with_auto_approve(true);
+    ask(&store, &session.id, root.path(), "change a");
+    read_file(&mut executor, root.path(), &session.id, "a.txt").await;
+    let edit = "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n";
+    let applied = executor
+        .execute(
+            patch(root.path(), &session.id, edit, false),
+            Some(&session.id),
+        )
+        .await;
+    assert!(applied.success, "{applied:?}");
+    for (role, content) in [("assistant", "intent"), ("tool", "result")] {
+        store
+            .try_append_message(&session.id, role, content)
+            .expect("run message");
+    }
+
+    let output = rewind(root.path(), &store, &session.id, Some(1));
+    assert!(output.contains("Restored: a.txt"), "{output}");
+    let persisted = store.load(&session.id).expect("session");
+    let note = persisted.messages.last().expect("note");
+    assert!(note.content.starts_with("The user rewound files"));
+    assert_eq!(
+        persisted.message_origin(note.index),
+        MessageOrigin::RuntimeContinuation
+    );
+    assert!(persisted
+        .events
+        .iter()
+        .any(|event| event.kind == "files_rewound"));
+}
+
 #[test]
 fn rewind_arguments_parse_numbers() {
     use crate::interactive::parse_interactive_command;

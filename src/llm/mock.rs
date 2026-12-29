@@ -461,6 +461,42 @@ impl LlmClient for MockLlmClient {
                     false,
                 );
             }
+            // T115: a background command and a later foreground command that
+            // wait for each other through files instead of fixed times.
+            if last.contains("late background terminal") {
+                return mock_tool_response(
+                    vec![ToolCallRequest::new(
+                        "run_terminal",
+                        json!({
+                            "command": "until [ -e started ]; do sleep 0.1; done; printf 'late result\\n'",
+                            "background": true,
+                            "affected_paths": ["."]
+                        }),
+                    )],
+                    scope,
+                    false,
+                );
+            }
+            if last.contains("signalled foreground") {
+                let mut calls = vec![ToolCallRequest::new(
+                    "run_terminal",
+                    json!({
+                        "command": "touch started; until [ -e release ]; do sleep 0.1; done; printf 'active result\\n'",
+                        "affected_paths": ["."]
+                    }),
+                )];
+                if last.contains("and prepared background") {
+                    calls.push(ToolCallRequest::new(
+                        "run_terminal",
+                        json!({
+                            "command": "printf 'prepared result\\n'",
+                            "background": true,
+                            "affected_paths": ["."]
+                        }),
+                    ));
+                }
+                return mock_tool_response(calls, scope, false);
+            }
             if last.contains("durable background terminal") {
                 return mock_tool_response(
                     vec![ToolCallRequest::new(

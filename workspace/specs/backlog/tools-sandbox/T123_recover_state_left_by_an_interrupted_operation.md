@@ -35,10 +35,14 @@ renamed folder from then on, and every list and start in that project fails.
 - After a restart: "persisted cleanup quarantine requiring exact physical recovery". It names the
   original path, not the renamed folder.
 
+**Until this is fixed,** the user guide describes a repair by hand: move the renamed folder away. It
+was tried on Linux; see
+[T122](../../development/documentation/T122_guide_for_the_upgrade_from_0_3.md).
+
 **What can be lost, from reading:** a worktree that was never handed to a subagent holds no work of
 a subagent. nib does not check for files that somebody else put there; they are deleted with it. A
 renamed and possibly half deleted folder remains. Before
-[T124](../../development/tools-sandbox/T124_keep_the_work_of_an_ended_subagent.md), this cleanup
+[T124](../../test/tools-sandbox/T124_keep_the_work_of_an_ended_subagent.md), this cleanup
 could also delete the worktree of a subagent that had ended. T124 stops that and names the cases
 that remain.
 
@@ -62,7 +66,7 @@ Until then they are recorded here. From reading, not observed:
 - **When nib is killed while it saves the main configuration:** reading the configuration during a
   cancellation waits until its time limit, as long as the temporary file exists.
 
-[T120](../../development/tools-sandbox/T120_complete_the_replacement_of_a_state_file.md) lets nib
+[T120](../../test/tools-sandbox/T120_complete_the_replacement_of_a_state_file.md) lets nib
 finish short steps when a time limit expires, but covers none of the states above.
 
 **Target outcome:** a failed start never blocks subagents in a project, whatever its size. nib
@@ -203,4 +207,5 @@ Rationale: This proposal records no durable decision. Reset to pending when deve
 - **2026-12-28:** Planning recorded the direction, the conditions for a deletion and the open
   decisions D1 to D3, and moved the rarer leftovers to a later spec. T124 corrects the loss of work
   that was found during this planning.
+- **2026-12-28:** A repair by hand was tried on Linux and added to the user guide with T122.
 - **2026-12-28:** The review of T124 found a second block after an interrupted start, recorded as T125.

@@ -1,7 +1,7 @@
 //! `/rewind`: list file checkpoints and restore files to one (T080 phase 4).
 
 use super::*;
-use crate::session::{MessageOrigin, MessageProvenance, SessionMessage};
+use crate::session::MessageOrigin;
 use crate::tools::checkpoints::{Checkpoint, CheckpointKind, CheckpointStore, RewindReport};
 
 const MAX_LISTED_CHECKPOINTS: usize = 20;
@@ -85,18 +85,7 @@ fn record_rewind(
     note.push_str(" Re-read a file before editing it.");
     store
         .update_session(session_id, |session| {
-            let index = session.messages.len();
-            session.messages.push(SessionMessage {
-                index,
-                role: "user".to_string(),
-                content: note,
-                timestamp: Some(Utc::now()),
-                attachments: Vec::new(),
-            });
-            session.message_provenance.push(MessageProvenance {
-                message_index: index,
-                origin: MessageOrigin::RuntimeContinuation,
-            });
+            session.push_user_message(note, Vec::new(), MessageOrigin::RuntimeContinuation);
             Ok(())
         })
         .map_err(|error| format!("files were rewound, but the session note failed: {error}"))?;

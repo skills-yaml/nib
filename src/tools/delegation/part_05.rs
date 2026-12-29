@@ -1604,11 +1604,15 @@ pub(crate) fn with_modern_subagent_record_lock_in<T>(
     ) -> Result<T, String>,
 ) -> Result<T, String> {
     match deadline {
-        Some(deadline) => with_delegation_lock_in_deadline_bound_to(
-            lock_path,
+        // Another holder is reported soon, also when the work may take longer.
+        Some(deadline) => with_delegation_lock_and_work_limit_bound_to(
             protected_directory,
-            deadline,
-            None,
+            DelegationLockClock::new(
+                lock_path,
+                deadline.min(Instant::now() + SUBAGENT_RECORD_LOCK_TIMEOUT),
+                None,
+            ),
+            DelegationWorkLimit::Until(deadline),
             |directory, deadline| operation(directory, Some(deadline)),
         ),
         None => with_delegation_lock_in_deadline_bound_to(

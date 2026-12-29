@@ -98,9 +98,7 @@ pub(crate) fn prepare_discussion_turn(
             }
         }
         append_session_event(session,"question_discussion_continuation_started",json!({"source_event_index":source,"invocation_id":invocation_id,"plan_id":plan_id,"run_id":run_id,"legacy_run_binding":legacy_run_binding}));
-        let message_index=session.messages.len();
-        session.messages.push(SessionMessage {index:message_index,role:"user".to_string(),content:"Continue discussing the pending questions for this exact plan. Answers remain required before dependent work or completion.".to_string(),timestamp:Some(Utc::now()),attachments:Vec::new()});
-        session.message_provenance.push(MessageProvenance {message_index,origin:MessageOrigin::RuntimeContinuation});
+        session.push_user_message("Continue discussing the pending questions for this exact plan. Answers remain required before dependent work or completion.".to_string(),Vec::new(),MessageOrigin::RuntimeContinuation);
         let event=crate::session::append_question_event(session,"plan_continue_requested",json!({"plan_id":plan_id,"goal_provenance":"persisted_plan_goal","discussion_invocation_id":invocation_id}));
         session.human_intent.push(HumanIntentRecord {kind:HumanIntentKind::Continue,text:plan_id.to_string(),source_message_index:None,source_event_index:Some(event)});
         Ok(())

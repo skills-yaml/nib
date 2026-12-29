@@ -601,9 +601,16 @@ impl InteractiveSessionCandidate {
                 )
             },
         );
-        let tail_start = session.messages.len().saturating_sub(3);
-        let transcript_tail = session.messages[tail_start..]
+        let mut tail = session
+            .messages
             .iter()
+            .rev()
+            .filter(|message| !crate::session::is_turn_boundary(message))
+            .take(3)
+            .collect::<Vec<_>>();
+        tail.reverse();
+        let transcript_tail = tail
+            .into_iter()
             .map(|message| {
                 format!(
                     "[{}] {}",

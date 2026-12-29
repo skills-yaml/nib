@@ -1079,6 +1079,8 @@ pub(crate) fn owner_cleanup_quarantine_expiry_fixture(half: Option<bool>) {
 mod expiry_tests;
 #[path = "handoff_tests.rs"]
 mod handoff_tests;
+#[path = "test_lock_limits.rs"]
+mod test_lock_limits;
 #[path = "test_overflow.rs"]
 mod test_overflow;
 #[path = "test_part_0.rs"]

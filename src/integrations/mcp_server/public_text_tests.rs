@@ -222,7 +222,11 @@ async fn a_cancellation_lock_timeout_hides_a_configured_secret() {
     let CancellationOutcome::Failed(error) = outcome else {
         panic!("a held lock is not reported as cancelled");
     };
-    let kept = ["delegation state lock deadline elapsed", SHOWN_FOLDER];
+    let kept = [
+        "delegation state lock deadline elapsed",
+        "another process or thread held the lock",
+        SHOWN_FOLDER,
+    ];
     assert_public(&error, &kept);
     let response = completed_response(&lifecycle, &json!("cancel")).expect("error response");
     assert_public(&response.to_string(), &kept);

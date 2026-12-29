@@ -336,16 +336,34 @@
       "target": "0.8.4",
       "impact": "patch",
       "timing": "development-start",
-      "status": "applied",
+      "status": "released",
       "owner": "t105-author",
       "version_source": "Cargo.toml",
       "specs": [
-        "workspace/specs/development/agent-runtime/T105_plan_verification_in_folders_named_like_a_secret.md",
-        "workspace/specs/development/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md",
-        "workspace/specs/development/tools-sandbox/T120_complete_the_replacement_of_a_state_file.md",
-        "workspace/specs/development/tools-sandbox/T124_keep_the_work_of_an_ended_subagent.md"
+        "workspace/specs/test/agent-runtime/T105_plan_verification_in_folders_named_like_a_secret.md",
+        "workspace/specs/test/tools-sandbox/T106_list_subagents_when_one_needs_recovery.md",
+        "workspace/specs/test/tools-sandbox/T120_complete_the_replacement_of_a_state_file.md",
+        "workspace/specs/test/tools-sandbox/T124_keep_the_work_of_an_ended_subagent.md"
       ],
-      "evidence": "A passed plan check ends a run with an error in project folders whose name looks like a secret; reproduced on Linux on 2026-12-28. One subagent that needs recovery makes the whole subagent list fail; observed on Linux on 2026-12-28. Published 0.8.3 is bound to e12c14ad7220f138d8a3ababd7ce7a80a198acf9 and closed to new implementation members, so fresh patch 0.8.4 is reserved here and applied once to Cargo.toml, Cargo.lock and skills.yaml at development start. T106 joins on 2026-12-28, before 0.8.4 is integrated or published, without another bump. T120 joins on 2026-12-28 in the same way, after macOS CI of the candidate showed that an expired time limit can leave a state file missing. T124 joins on 2026-12-28 in the same way, after a reproduction on Linux showed that nib can delete the answer and worktree of an ended subagent. Compatible fixes may join only while 0.8.4 is unreleased, without another bump. Application is not integration, main delivery or publication."
+      "evidence": "A passed plan check ends a run with an error in project folders whose name looks like a secret; reproduced on Linux on 2026-12-28. One subagent that needs recovery makes the whole subagent list fail; observed on Linux on 2026-12-28. Published 0.8.3 is bound to e12c14ad7220f138d8a3ababd7ce7a80a198acf9 and closed to new implementation members, so fresh patch 0.8.4 is reserved here and applied once to Cargo.toml, Cargo.lock and skills.yaml at development start. T106 joins on 2026-12-28, before 0.8.4 is integrated or published, without another bump. T120 joins on 2026-12-28 in the same way, after macOS CI of the candidate showed that an expired time limit can leave a state file missing. T124 joins on 2026-12-28 in the same way, after a reproduction on Linux showed that nib can delete the answer and worktree of an ended subagent. Compatible fixes may join only while 0.8.4 is unreleased, without another bump. Application is not integration, main delivery or publication. Confirmed shared development merge f50e4b908e1246092a9f68c83ca01874b6869566 via PR #99 on 2026-12-28, pinned to head 68575023c60901e90d3189de9db2e77b9d7d482e with identical trees, after independent reviews of the code, hosted Linux/macOS CI and a full Linux/macOS/Windows run (52378305083) of the same commit. T105, T106, T120 and T124 move to test without a second bump. Publication observed 2026-12-28: public development-latest/nib-release.json binds 0.8.4 to f50e4b908e1246092a9f68c83ca01874b6869566 with all four native archives (Release Artifacts run 52404856147, attempt 3). Close 0.8.4 to new implementation members. Main delivery and production publication remain separate."
+    },
+    {
+      "id": "nib-session-continuity",
+      "component": "nib",
+      "baseline": "0.8.4",
+      "target": "0.8.5",
+      "impact": "patch",
+      "timing": "development-start",
+      "status": "applied",
+      "owner": "t112-author",
+      "version_source": "Cargo.toml",
+      "specs": [
+        "workspace/specs/development/tools-sandbox/T112_time_limits_of_the_offline_lock_migration.md",
+        "workspace/specs/development/agent-runtime/T114_resume_a_session_that_ends_with_a_tool_result.md",
+        "workspace/specs/development/agent-runtime/T115_background_result_during_a_running_tool.md",
+        "workspace/specs/development/documentation/T122_guide_for_the_upgrade_from_0_3.md"
+      ],
+      "evidence": "A session that ends with a tool result accepts no new prompt, and a background result stops an active run; both reproduced on Linux on 2026-12-28 with published 0.3.1 and 0.8.3. The offline migration of delegation locks reports slow work as a held lock; reproduced on Linux on 2026-12-28 after a macOS CI failure. The upgrade guide joins as documentation. Implementation started while 0.8.4 was unreleased and used no version. Published 0.8.4 is bound to f50e4b908e1246092a9f68c83ca01874b6869566 and closed to new implementation members, so fresh patch 0.8.5 is reserved here and applied once to Cargo.toml, Cargo.lock and skills.yaml before integration. Compatible fixes may join only while 0.8.5 is unreleased, without another bump. Application is not integration, main delivery or publication."
     }
   ]
 }
